@@ -1,0 +1,324 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DRIVER
+  COMPANY
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum LedgerType {
+  TOPUP
+  RESERVE
+  RELEASE
+  CHARGE
+  DRIVER_EARNING
+  COMMISSION
+  PAYOUT
+  MONTHLY_FEE
+  DEBT_SETTLEMENT
+  ADJUSTMENT
+}
+
+enum MessageAudience {
+  ALL_DRIVERS
+  ALL_COMPANIES
+  SINGLE
+}
+
+enum OrderStatus {
+  PENDING
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TripStatus {
+  PENDING
+  ACCEPTED
+  HEADING_TO_PICKUP
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+// ---------- الحسابات ----------
+
+model User {
+  id               String     @id @default(uuid())
+  role             Role
+  phone            String     @unique // بصيغة دولية موحدة: 2189XXXXXXXX
+  name             String
+  photoUrl         String?
+  secretHash       String // Hash لكلمة مرور الأدمن أو رمز المندوب/الشركة، وليس نصاً
+  mustChangeSecret Boolean    @default(true)
+  status           UserStatus @default(ACTIVE)
+  failedAttempts   Int        @default(0)
+  lockedUntil      DateTime?
+  tokenVersion     Int        @default(0) // رفعه يقفل كل الجلسات المفتوحة
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  driver           DriverProfile?
+  company          CompanyProfile?
+  wallet           Wallet?
+  orders           Order[]                 @relation("CompanyOrders")
+  trips            Trip[]                  @relation("DriverTrips")
+  ratingsReceived  Rating[]                @relation("RatingDriver")
+  ratingsGiven     Rating[]                @relation("RatingCompany")
+  savedPlaces      SavedPlace[]
+  usualTrips       UsualTrip[]
+  auditLogs        AuditLog[]              @relation("AuditActor")
+  availabilityDays DriverAvailabilityDay[]
+  messagesSent     Message[]               @relation("MessageSender")
+  inbox            MessageReceipt[]
+  pushSubs         PushSubscription[]
+
+  @@index([role, status])
+}
+
+model DriverProfile {
+  userId            String    @id
+  vehicleType       String
+  plateNumber       String
+  isAvailable       Boolean   @default(false)
+  lat               Float?
+  lng               Float?
+  locationUpdatedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CompanyProfile {
+  userId       String @id
+  locationText String
+  lat          Float?
+  lng          Float?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------- المحافظ (سجل عمليات Ledger) ----------
+
+model Wallet {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  balance   Decimal  @default(0) @db.Decimal(14, 3)
+  reserved  Decimal  @default(0) @db.Decimal(14, 3)
+  debt      Decimal  @default(0) @db.Decimal(14, 3) // اشتراك شهري لم يُخصم لعدم كفاية الرصيد
+  updatedAt DateTime @updatedAt
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries LedgerEntry[]
+}
+
+model LedgerEntry {
+  id           String     @id @default(uuid())
+  walletId     String
+  type         LedgerType
+  amount       Decimal    @db.Decimal(14, 3) // موجب أو سالب
+  balanceAfter Decimal    @db.Decimal(14, 3)
+  note         String?
+  createdById  String?
+  orderId      String?
+  tripId       String?
+  createdAt    DateTime   @default(now())
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+
+  @@index([walletId, createdAt])
+}
+
+// ---------- الطلبات والمشاوير ----------
+
+model Order {
+  id         String      @id @default(uuid())
+  companyId  String
+  status     OrderStatus @default(PENDING)
+  totalPrice Decimal     @db.Decimal(14, 3)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  company User   @relation("CompanyOrders", fields: [companyId], references: [id])
+  trips   Trip[]
+
+  @@index([companyId, createdAt])
+}
+
+model Trip {
+  id               String     @id @default(uuid())
+  orderId          String
+  driverId         String?
+  sequence         Int
+  status           TripStatus @default(PENDING)
+  pickupLat        Float
+  pickupLng        Float
+  pickupText       String?
+  dropLat          Float
+  dropLng          Float
+  dropText         String?
+  distanceKm       Decimal?   @db.Decimal(8, 2)
+  price            Decimal    @db.Decimal(14, 3)
+  commission       Decimal    @default(2) @db.Decimal(14, 3)
+  estimatedMinutes Int?
+  notes            String?
+  // ----- التوزيع -----
+  offeredToId      String? // المندوب الذي وصله العرض الآن
+  offerExpiresAt   DateTime?
+  triedDriverIds   String[]   @default([])
+  dispatchStartAt  DateTime   @default(now())
+  adminAlertAt     DateTime? // وقت تنبيه الأدمن لعدم وجود مندوب
+  cancelReason     String?
+  acceptedAt       DateTime?
+  pickedUpAt       DateTime?
+  deliveredAt      DateTime?
+  createdAt        DateTime   @default(now())
+
+  order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  driver User?   @relation("DriverTrips", fields: [driverId], references: [id])
+  rating Rating?
+
+  @@index([driverId, status])
+  @@index([orderId])
+  @@index([status, offerExpiresAt])
+}
+
+model Rating {
+  id        String   @id @default(uuid())
+  tripId    String   @unique
+  driverId  String
+  companyId String
+  stars     Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  trip    Trip @relation(fields: [tripId], references: [id])
+  driver  User @relation("RatingDriver", fields: [driverId], references: [id])
+  company User @relation("RatingCompany", fields: [companyId], references: [id])
+
+  @@index([driverId])
+}
+
+// ---------- ميزات الزبون ----------
+
+model SavedPlace {
+  id        String   @id @default(uuid())
+  companyId String
+  name      String
+  lat       Float
+  lng       Float
+  text      String?
+  createdAt DateTime @default(now())
+
+  company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+model UsualTrip {
+  id         String    @id @default(uuid())
+  companyId  String
+  name       String?
+  pickupLat  Float
+  pickupLng  Float
+  pickupText String?
+  dropLat    Float
+  dropLng    Float
+  dropText   String?
+  useCount   Int       @default(0)
+  pinned     Boolean   @default(false)
+  lastUsedAt DateTime?
+
+  company User @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, useCount])
+}
+
+// ---------- النظام ----------
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  targetType String?
+  targetId   String?
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  actor User @relation("AuditActor", fields: [actorId], references: [id])
+
+  @@index([createdAt])
+}
+
+// أيام توفر المندوب (لحساب "أيام الشغل")
+model DriverAvailabilityDay {
+  id       String   @id @default(uuid())
+  driverId String
+  day      DateTime @db.Date
+
+  driver User @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@unique([driverId, day])
+}
+
+// ---------- رسائل الإدارة ----------
+
+model Message {
+  id        String          @id @default(uuid())
+  senderId  String
+  audience  MessageAudience
+  title     String?
+  body      String
+  createdAt DateTime        @default(now())
+
+  sender   User             @relation("MessageSender", fields: [senderId], references: [id])
+  receipts MessageReceipt[]
+
+  @@index([createdAt])
+}
+
+model MessageReceipt {
+  id        String    @id @default(uuid())
+  messageId String
+  userId    String
+  readAt    DateTime?
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, readAt])
+}
+
+// ---------- الإشعارات الخارجية (Web Push) ----------
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}

@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+.env
+.env.local
+*.log
+.env.*
+!.env.example
+backend/uploads/
+uploads/
+*.zip
+*.tsbuildinfo
+next-env.d.ts
+frontend-backup/

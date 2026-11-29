@@ -1,0 +1,292 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { OrderStatus, Prisma, TripStatus } from '@prisma/client';
+import { AuditService } from '../common/audit.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { PushService } from '../push/push.service';
+import { SettingsService } from '../settings/settings.service';
+import { WalletService } from '../wallet/wallet.service';
+import { distanceMeters, ROAD_FACTOR } from './geo.util';
+import { PointDto, TripInputDto } from './orders.dto';
+
+const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
+export const ACTIVE_TRIP: TripStatus[] = ['HEADING_TO_PICKUP', 'PICKED_UP'];
+const TERMINAL: TripStatus[] = ['DELIVERED', 'CANCELLED'];
+
+@Injectable()
+export class OrdersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+    private readonly wallet: WalletService,
+    private readonly audit: AuditService,
+    private readonly push: PushService,
+  ) {}
+
+  /** إشعار خارجي للشركة صاحبة المشوار (لا يوقف العملية إن فشل) */
+  async notifyCompany(tripId: string, title: string, body: string) {
+    try {
+      const t = await this.prisma.trip.findUnique({ where: { id: tripId }, select: { orderId: true, order: { select: { companyId: true } } } });
+      if (t) void this.push.notify(t.order.companyId, { title, body, url: `/company/orders/${t.orderId}`, tag: `trip-${tripId}` });
+    } catch { /* الإشعار لا يوقف الخادم أبداً */ }
+  }
+
+  // ---------- التسعير ----------
+
+  /** يحسب مسافة الطريق التقديرية والسعر حسب شرائح الإعدادات */
+  async price(pickup: PointDto, drop: PointDto) {
+    const pricing = await this.settings.get('PRICING');
+    const tiers = [...(pricing.tiers as { upToKm: number; price: number }[])].sort((a, b) => a.upToKm - b.upToKm);
+    if (tiers.length === 0) throw new BadRequestException('أسعار التوصيل لم تُحدَّد بعد. تواصل مع الإدارة.');
+
+    const km = Math.max(0.1, Math.round((distanceMeters(pickup.lat, pickup.lng, drop.lat, drop.lng) / 1000) * ROAD_FACTOR * 10) / 10);
+    const tier = tiers.find((t) => km <= t.upToKm);
+    let price: Prisma.Decimal;
+    if (tier) price = D(tier.price);
+    else {
+      const last = tiers[tiers.length - 1];
+      price = D(last.price).plus(D(Math.ceil(km - last.upToKm)).times(D(pricing.perExtraKm)));
+    }
+    return { km, price, minutes: Math.max(5, Math.round(km * 3 + 4)) };
+  }
+
+  async quote(trips: TripInputDto[]) {
+    const out = [];
+    let total = D(0);
+    for (const t of trips) {
+      const p = await this.price(t.pickup, t.drop);
+      total = total.plus(p.price);
+      out.push({ km: p.km, price: p.price.toString(), minutes: p.minutes });
+    }
+    return { trips: out, total: total.toString() };
+  }
+
+  // ---------- إنشاء الطلب ----------
+
+  async create(companyId: string, trips: TripInputDto[]) {
+    const priced = [];
+    let total = D(0);
+    for (const t of trips) {
+      const p = await this.price(t.pickup, t.drop);
+      total = total.plus(p.price);
+      priced.push({ t, p });
+    }
+    const commission = D(await this.settings.get('COMMISSION'));
+
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.create({
+        data: {
+          companyId, totalPrice: total,
+          trips: {
+            create: priced.map(({ t, p }, i) => ({
+              sequence: i + 1,
+              pickupLat: t.pickup.lat, pickupLng: t.pickup.lng, pickupText: t.pickup.text?.trim() || null,
+              dropLat: t.drop.lat, dropLng: t.drop.lng, dropText: t.drop.text?.trim() || null,
+              notes: t.notes?.trim() || null,
+              distanceKm: p.km, price: p.price, commission: Prisma.Decimal.min(commission, p.price),
+              estimatedMinutes: p.minutes,
+            })),
+          },
+        },
+        include: { trips: true },
+      });
+
+      // حجز المبلغ كاملاً (يرفض العملية إن لم يكف الرصيد)
+      try {
+        await this.wallet.applyEntry(tx, companyId, total.neg(), 'RESERVE',
+          `حجز أجرة ${priced.length > 1 ? `${priced.length} مشاوير` : 'مشوار'}`, { orderId: order.id });
+      } catch (e: any) {
+        if (e?.response?.message === 'الرصيد غير كافٍ') {
+          throw new BadRequestException(`رصيدك لا يكفي. المطلوب ${total.toString()} د.ل، تواصل مع الإدارة لشحن المحفظة.`);
+        }
+        throw e;
+      }
+      await tx.wallet.update({ where: { userId: companyId }, data: { reserved: { increment: total } } });
+
+      // المشاوير المعتادة: نسجل كل مسار وعدد استخدامه
+      for (const { t } of priced) {
+        const round = (n: number) => Math.round(n * 1000) / 1000;
+        const existing = await tx.usualTrip.findFirst({
+          where: {
+            companyId,
+            pickupLat: { gte: round(t.pickup.lat) - 0.0006, lte: round(t.pickup.lat) + 0.0006 },
+            pickupLng: { gte: round(t.pickup.lng) - 0.0006, lte: round(t.pickup.lng) + 0.0006 },
+            dropLat: { gte: round(t.drop.lat) - 0.0006, lte: round(t.drop.lat) + 0.0006 },
+            dropLng: { gte: round(t.drop.lng) - 0.0006, lte: round(t.drop.lng) + 0.0006 },
+          },
+        });
+        if (existing) {
+          await tx.usualTrip.update({ where: { id: existing.id }, data: { useCount: { increment: 1 }, lastUsedAt: new Date() } });
+        } else {
+          await tx.usualTrip.create({
+            data: {
+              companyId, pickupLat: t.pickup.lat, pickupLng: t.pickup.lng, pickupText: t.pickup.text?.trim() || null,
+              dropLat: t.drop.lat, dropLng: t.drop.lng, dropText: t.drop.text?.trim() || null,
+              useCount: 1, lastUsedAt: new Date(),
+            },
+          });
+        }
+      }
+      return { id: order.id, total: total.toString() };
+    });
+  }
+
+  // ---------- الإلغاء والإرجاع ----------
+
+  /** يلغي مشواراً لم يُسلَّم ويرجع أجرته للشركة. يُستدعى من الشركة أو الأدمن أو نظام التوزيع */
+  async cancelTrip(tripId: string, reason: string, allow: (t: { status: TripStatus; order: { companyId: string } }) => boolean, actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Trip" WHERE "id" = ${tripId} FOR UPDATE`;
+      if (rows.length === 0) throw new NotFoundException('المشوار غير موجود');
+      const trip = await tx.trip.findUnique({ where: { id: tripId }, include: { order: true } });
+      if (TERMINAL.includes(trip.status)) throw new BadRequestException('لا يمكن إلغاء هذا المشوار');
+      if (!allow(trip)) throw new ForbiddenException('لا يمكن إلغاء المشوار في هذه المرحلة');
+
+      await tx.trip.update({
+        where: { id: tripId },
+        data: { status: 'CANCELLED', cancelReason: reason, offeredToId: null, offerExpiresAt: null },
+      });
+      await this.wallet.applyEntry(tx, trip.order.companyId, trip.price, 'RELEASE', `إرجاع أجرة مشوار (${reason})`, { orderId: trip.orderId, tripId });
+      await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+      await this.refreshOrderStatus(tx, trip.orderId);
+      if (actorId) await this.audit.log(actorId, 'TRIP_CANCEL', { type: 'Trip', id: tripId }, { reason }, tx);
+      if (reason !== 'ألغته الشركة') void this.notifyCompany(tripId, 'تم إلغاء المشوار', `${reason}. أُرجعت الأجرة إلى محفظتك.`);
+      return { ok: true };
+    });
+  }
+
+  async refreshOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
+    const trips = await tx.trip.findMany({ where: { orderId }, select: { status: true } });
+    let status: OrderStatus;
+    if (trips.every((t) => TERMINAL.includes(t.status))) status = trips.some((t) => t.status === 'DELIVERED') ? 'COMPLETED' : 'CANCELLED';
+    else if (trips.every((t) => t.status === 'PENDING' || t.status === 'CANCELLED')) status = 'PENDING';
+    else status = 'IN_PROGRESS';
+    await tx.order.update({ where: { id: orderId }, data: { status } });
+  }
+
+  // ---------- مراحل المشوار عند المندوب ----------
+
+  async accept(driverId: string, tripId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const busy = await tx.trip.count({ where: { driverId, status: { in: ACTIVE_TRIP } } });
+      if (busy > 0) throw new BadRequestException('عندك مشوار جارٍ، أنهِه أولاً');
+      const res = await tx.trip.updateMany({
+        where: { id: tripId, status: 'PENDING', offeredToId: driverId, offerExpiresAt: { gt: new Date() } },
+        data: { status: 'HEADING_TO_PICKUP', driverId, acceptedAt: new Date(), offeredToId: null, offerExpiresAt: null },
+      });
+      if (res.count === 0) throw new BadRequestException('انتهت مهلة العرض أو أُسند لمندوب آخر');
+      const trip = await tx.trip.findUnique({ where: { id: tripId } });
+      await this.refreshOrderStatus(tx, trip.orderId);
+      void this.notifyCompany(tripId, 'قبل مندوب طلبك', 'المندوب في الطريق إلى نقطة الاستلام.');
+      return { ok: true };
+    });
+  }
+
+  async decline(driverId: string, tripId: string) {
+    const trip = await this.prisma.trip.findFirst({ where: { id: tripId, status: 'PENDING', offeredToId: driverId } });
+    if (!trip) return { ok: true };
+    await this.prisma.trip.update({
+      where: { id: tripId },
+      data: { offeredToId: null, offerExpiresAt: null, triedDriverIds: { push: driverId } },
+    });
+    return { ok: true };
+  }
+
+  private async assertNear(trip: { pickupLat: number; pickupLng: number; dropLat: number; dropLng: number }, which: 'pickup' | 'drop', lat: number, lng: number) {
+    const radius = Number(await this.settings.get('CONFIRM_RADIUS_M'));
+    const [tl, tg] = which === 'pickup' ? [trip.pickupLat, trip.pickupLng] : [trip.dropLat, trip.dropLng];
+    const d = distanceMeters(lat, lng, tl, tg);
+    if (d > radius) {
+      throw new BadRequestException(`لازم تكون قريباً من ${which === 'pickup' ? 'نقطة الاستلام' : 'نقطة التسليم'} (داخل ${radius} متر). أنت بعيد ${Math.round(d)} متراً.`);
+    }
+  }
+
+  async pickup(driverId: string, tripId: string, lat: number, lng: number) {
+    const trip = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'HEADING_TO_PICKUP' } });
+    if (!trip) throw new NotFoundException('المشوار غير موجود');
+    await this.assertNear(trip, 'pickup', lat, lng);
+    await this.prisma.trip.update({ where: { id: tripId }, data: { status: 'PICKED_UP', pickedUpAt: new Date() } });
+    void this.notifyCompany(tripId, 'تم استلام الطلب', 'المندوب في الطريق إلى نقطة التسليم.');
+    return { ok: true };
+  }
+
+  /** التسليم: نفك الحجز، ونحوّل أرباح المندوب والعمولة */
+  async deliver(driverId: string, tripId: string, lat: number, lng: number) {
+    const found = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'PICKED_UP' } });
+    if (!found) throw new NotFoundException('المشوار غير موجود');
+    await this.assertNear(found, 'drop', lat, lng);
+
+    const admin = await this.prisma.user.findFirst({ where: { role: 'ADMIN' }, select: { id: true } });
+    return this.prisma.$transaction(async (tx) => {
+      const res = await tx.trip.updateMany({ where: { id: tripId, driverId, status: 'PICKED_UP' }, data: { status: 'DELIVERED', deliveredAt: new Date() } });
+      if (res.count === 0) throw new BadRequestException('تم تسليم المشوار مسبقاً');
+      const trip = await tx.trip.findUnique({ where: { id: tripId }, include: { order: true } });
+      const net = trip.price.minus(trip.commission);
+      await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+      await this.wallet.applyEntry(tx, driverId, net, 'DRIVER_EARNING', 'أرباح مشوار', { orderId: trip.orderId, tripId });
+      if (trip.commission.gt(0) && admin) {
+        await this.wallet.applyEntry(tx, admin.id, trip.commission, 'COMMISSION', 'عمولة مشوار', { orderId: trip.orderId, tripId });
+      }
+      await this.refreshOrderStatus(tx, trip.orderId);
+      void this.notifyCompany(tripId, 'تم تسليم الطلب', 'يمكنك الآن تقييم المندوب.');
+      return { ok: true, earned: net.toString() };
+    });
+  }
+
+  // ---------- التقييم ----------
+
+  async rate(companyId: string, tripId: string, stars: number, comment?: string) {
+    const trip = await this.prisma.trip.findFirst({ where: { id: tripId, status: 'DELIVERED', order: { companyId } }, include: { rating: true } });
+    if (!trip || !trip.driverId) throw new NotFoundException('المشوار غير موجود أو لم يُسلَّم بعد');
+    if (trip.rating) throw new BadRequestException('قيّمت هذا المشوار من قبل');
+    await this.prisma.rating.create({ data: { tripId, driverId: trip.driverId, companyId, stars, comment: comment?.trim() || null } });
+    return { ok: true };
+  }
+
+  // ---------- العرض ----------
+
+  /** إعدادات مدد البحث، لحساب العد التنازلي الذي يراه الزبون */
+  dispatchCfg() {
+    return this.settings.get('DISPATCH') as Promise<{ totalSeconds: number; adminWindowSeconds: number }>;
+  }
+
+  tripView(t: any, withDriverLocation = false, cfg?: { totalSeconds: number; adminWindowSeconds: number }) {
+    // الثواني المتبقية من مرحلة البحث الحالية (تُحسب على الخادم لتفادي اختلاف ساعة الجهاز)
+    let searchSecondsLeft: number | null = null;
+    let searchPhase: 'SEARCH' | 'ADMIN' | null = null;
+    if (cfg && t.status === 'PENDING') {
+      const now = Date.now();
+      if (t.adminAlertAt) {
+        searchPhase = 'ADMIN';
+        searchSecondsLeft = Math.max(0, Math.ceil((t.adminAlertAt.getTime() + cfg.adminWindowSeconds * 1000 - now) / 1000));
+      } else if (t.dispatchStartAt) {
+        searchPhase = 'SEARCH';
+        searchSecondsLeft = Math.max(0, Math.ceil((t.dispatchStartAt.getTime() + cfg.totalSeconds * 1000 - now) / 1000));
+      }
+    }
+    const driver = t.driver
+      ? {
+          id: t.driver.id, name: t.driver.name, phone: t.driver.phone, photoUrl: t.driver.photoUrl,
+          vehicleType: t.driver.driver?.vehicleType, plateNumber: t.driver.driver?.plateNumber,
+          ...(withDriverLocation && ACTIVE_TRIP.includes(t.status)
+            ? { lat: t.driver.driver?.lat ?? null, lng: t.driver.driver?.lng ?? null, locationAt: t.driver.driver?.locationUpdatedAt ?? null } : {}),
+        }
+      : null;
+    return {
+      id: t.id, sequence: t.sequence, status: t.status,
+      pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
+      drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
+      notes: t.notes, distanceKm: t.distanceKm?.toString() ?? null, price: t.price.toString(),
+      estimatedMinutes: t.estimatedMinutes, cancelReason: t.cancelReason,
+      adminAlert: !!t.adminAlertAt && t.status === 'PENDING',
+      searchPhase, searchSecondsLeft,
+      acceptedAt: t.acceptedAt, pickedUpAt: t.pickedUpAt, deliveredAt: t.deliveredAt, createdAt: t.createdAt,
+      rating: t.rating ? { stars: t.rating.stars, comment: t.rating.comment } : null,
+      driver,
+    };
+  }
+
+  readonly tripInclude = {
+    driver: { select: { id: true, name: true, phone: true, photoUrl: true, driver: true } },
+    rating: true,
+  } as const;
+}
