@@ -162,6 +162,7 @@ model Trip {
   orderId          String
   driverId         String?
   sequence         Int
+  groupId          String? // مشاوير الطلب المتقاربة (نفس الاستلام أو التسليم) تأخذ نفس المعرّف ويستلمها مندوب واحد
   status           TripStatus @default(PENDING)
   pickupLat        Float
   pickupLng        Float
@@ -192,6 +193,7 @@ model Trip {
 
   @@index([driverId, status])
   @@index([orderId])
+  @@index([groupId])
   @@index([status, offerExpiresAt])
 }
 

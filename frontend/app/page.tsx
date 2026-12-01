@@ -5,7 +5,19 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
 import { homePath, useAuth } from '@/lib/auth';
+import { api } from '@/lib/api';
 import { PUBLIC_PRICES, SUPPORT_PHONE } from '@/lib/config';
+
+interface PricingCfg { tiers: { upToKm: number; price: number }[]; perExtraKm: number }
+
+/** يبني سطور الأسعار من إعدادات الأدمن (شرائح المسافة + سعر الكيلومتر الإضافي) */
+function buildPrices(p: PricingCfg): { label: string; price: string }[] {
+  const tiers = [...p.tiers].sort((a, b) => a.upToKm - b.upToKm);
+  const rows = tiers.map((t) => ({ label: `حتى ${t.upToKm} كم`, price: String(t.price) }));
+  const last = tiers[tiers.length - 1];
+  if (last && p.perExtraKm > 0) rows.push({ label: `بعد ${last.upToKm} كم`, price: `${last.price} + ${p.perExtraKm} لكل كم` });
+  return rows;
+}
 
 const STEPS = [
   { n: '1', t: 'تطلب', d: 'حدد نقطة الاستلام والتسليم واكتب وصف الطلب. يظهر لك السعر قبل التأكيد.' },
@@ -26,6 +38,13 @@ export default function Index() {
   const { user, loading } = useAuth();
   const router = useRouter();
   const [show, setShow] = useState(false);
+  // الأسعار ورقم الدعم من إعدادات الأدمن، وإن تعذر الجلب تبقى القيم الافتراضية في lib/config.ts
+  const [prices, setPrices] = useState(PUBLIC_PRICES);
+  const [phone, setPhone] = useState(SUPPORT_PHONE);
+  useEffect(() => {
+    api<PricingCfg>('/auth/pricing', { auth: false }).then((r) => { if (r.tiers?.length) setPrices(buildPrices(r)); }).catch(() => undefined);
+    api<{ phone: string }>('/auth/support', { auth: false }).then((r) => { if (r.phone) setPhone(r.phone); }).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (loading) return;
@@ -39,7 +58,7 @@ export default function Index() {
 
   if (!show) return <div className="splash"><Wordmark big /></div>;
 
-  const wa = `https://wa.me/218${SUPPORT_PHONE.replace(/^0/, '')}`;
+  const wa = `https://wa.me/218${phone.replace(/^0/, '')}`;
 
   return (
     <div className="land">
@@ -74,7 +93,7 @@ export default function Index() {
               <span className="land-line" />
               <span><i className="dot-key" style={{ background: '#5fd0a6' }} />العميل</span>
             </div>
-            <div className="row between"><strong>المندوب يقترب</strong><span className="small muted">12 د.ل</span></div>
+            <div className="row between"><strong>المندوب يقترب</strong><span className="small muted">{prices[0]?.price ?? '12'} د.ل</span></div>
           </div>
         </div>
       </section>
@@ -115,7 +134,7 @@ export default function Index() {
             <p className="muted">السعر حسب المسافة بالدينار الليبي، ويظهر لك كاملاً قبل تأكيد الطلب.</p>
           </div>
           <ul className="land-prices">
-            {PUBLIC_PRICES.map((p) => (
+            {prices.map((p) => (
               <li key={p.label}><span>{p.label}</span><strong>{p.price} د.ل</strong></li>
             ))}
           </ul>
@@ -140,7 +159,7 @@ export default function Index() {
           <h2>جاهز تبدأ؟</h2>
           <p className="muted">الحسابات تُنشأ من الإدارة. راسلنا وسنفعّل حسابك.</p>
           <div className="row" style={{ gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <a href={wa} className="btn primary" target="_blank" rel="noopener noreferrer">واتساب {SUPPORT_PHONE}</a>
+            <a href={wa} className="btn primary" target="_blank" rel="noopener noreferrer">واتساب {phone}</a>
             <Link href="/login" className="btn ghost">لدي حساب، دخول</Link>
           </div>
         </div>

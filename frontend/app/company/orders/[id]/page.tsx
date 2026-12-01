@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { CompanyPage } from '@/components/CompanyPage';
 import { SearchCountdown } from '@/components/SearchCountdown';
 import { Price, Progress, Route, StatusPill, Stars } from '@/components/trip';
-import { TrackMap, TrackStats } from '@/components/map/lazy';
+import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
 import { Avatar, ConfirmSheet, Sheet } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime, localPhone } from '@/lib/format';
@@ -15,7 +15,32 @@ import { useLiveDrivers } from '@/lib/useLive';
 import { useSheetHeight } from '@/lib/useSheetHeight';
 import { OrderDetail, TripView } from '@/lib/types';
 
-function TripBlock({ t, onChange, allowFull }: { t: TripView; onChange: () => void; allowFull: boolean }) {
+/** خريطة واحدة لكل مشاوير الطلب: استلام وتسليم كل مشوار (O1, O2...) وسيارة كل مندوب باسمه */
+function OrderOverview({ trips }: { trips: TripView[] }) {
+  const markers: MapMarker[] = [];
+  const seenDrivers = new Set<string>();
+  for (const t of trips) {
+    if (t.status === 'DELIVERED' || t.status === 'CANCELLED') continue;
+    const l = t.label ?? `O${t.sequence}`;
+    if (t.status === 'PENDING' || t.status === 'HEADING_TO_PICKUP') markers.push({ id: `p-${t.id}`, lat: t.pickup.lat, lng: t.pickup.lng, kind: 'pickup', label: `${l} استلام` });
+    markers.push({ id: `d-${t.id}`, lat: t.drop.lat, lng: t.drop.lng, kind: 'drop', label: `${l} تسليم` });
+    const d = t.driver;
+    if (d && d.lat != null && d.lng != null && !seenDrivers.has(d.id)) {
+      seenDrivers.add(d.id);
+      const mine = trips.filter((x) => x.driver?.id === d.id && x.status !== 'DELIVERED' && x.status !== 'CANCELLED').map((x) => x.label ?? `O${x.sequence}`).join(' و');
+      markers.push({ id: `car-${d.id}`, lat: d.lat as number, lng: d.lng as number, kind: 'driver', label: `${d.name.split(' ')[0]} · ${mine}` });
+    }
+  }
+  if (markers.length === 0) return null;
+  return (
+    <section className="card stack">
+      <MapView height={320} markers={markers} />
+      <p className="small muted">كل مشاوير الطلب على خريطة واحدة. الأخضر استلام، والأصفر تسليم، والأزرق مندوبك.</p>
+    </section>
+  );
+}
+
+function TripBlock({ t, onChange, allowFull, shared = false, label }: { t: TripView; onChange: () => void; allowFull: boolean; shared?: boolean; label?: string }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   const [stars, setStars] = useState(5);
@@ -27,7 +52,7 @@ function TripBlock({ t, onChange, allowFull }: { t: TripView; onChange: () => vo
   const [stats, setStats] = useState<TrackStats | null>(null);
   const [full, setFull] = useState(true);
   const activeNow = t.status === 'HEADING_TO_PICKUP' || t.status === 'PICKED_UP';
-  const showFull = allowFull && activeNow && full;
+  const showFull = !shared && allowFull && activeNow && full;
   const { root, sheet } = useSheetHeight(showFull);
   const act = useAction();
 
@@ -89,11 +114,14 @@ function TripBlock({ t, onChange, allowFull }: { t: TripView; onChange: () => vo
         document.body,
       )}
 
-      <div className="row between"><StatusPill status={t.status} /><Price value={t.price} /></div>
+      <div className="row between">
+        <span className="row">{label && <strong className="ol-chip">{label}</strong>}<StatusPill status={t.status} /></span>
+        <Price value={t.price} />
+      </div>
       <Route pickup={t.pickup} drop={t.drop} />
       <Progress status={t.status} />
 
-      {(t.status === 'PENDING' || (activeNow && !showFull)) && (
+      {!shared && (t.status === 'PENDING' || (activeNow && !showFull)) && (
         <div className="track-card">
           <TrackMap mode="customer" height={300} label={t.driver?.name}
             driver={trackDriver}
@@ -196,7 +224,12 @@ function Content({ id }: { id: string }) {
             <strong>{ORDER_LABEL[data.status]}</strong>
             <span className="small muted">{formatDateTime(data.createdAt)}</span>
           </div>
-          {(() => { const firstActive = data.trips.find((x) => x.status === 'HEADING_TO_PICKUP' || x.status === 'PICKED_UP')?.id; return data.trips.map((t) => <TripBlock key={t.id} t={withLive(t)} onChange={reload} allowFull={t.id === firstActive} />); })()}
+          {data.trips.length > 1
+            ? <>
+              <OrderOverview trips={data.trips.map(withLive)} />
+              {data.trips.map((t) => <TripBlock key={t.id} t={withLive(t)} onChange={reload} allowFull={false} shared label={t.label ?? `O${t.sequence}`} />)}
+            </>
+            : data.trips.map((t) => <TripBlock key={t.id} t={withLive(t)} onChange={reload} allowFull />)}
           {data.trips.length > 1 && <div className="kv"><span className="k">إجمالي الطلب</span><Price value={data.total} /></div>}
         </>
       )}

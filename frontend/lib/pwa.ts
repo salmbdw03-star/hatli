@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
+import { startUpdater } from './updater';
 
 interface InstallEvent extends Event {
   prompt: () => Promise<void>;
@@ -13,17 +14,24 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
 /** يُستدعى مرة واحدة عند تحميل التطبيق: يسجل الـ Service Worker ويلتقط حدث التثبيت */
-export function initPwa() {
-  if (typeof window === 'undefined') return;
+export function initPwa(): () => void {
+  let stopUpdater: () => void = () => {};
+  if (typeof window === 'undefined') return () => {};
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferred = e as InstallEvent;
     notify();
   });
   window.addEventListener('appinstalled', () => { deferred = null; notify(); });
+  // الـ Service Worker يُفحص من الخادم في كل مرة (بدون كاش المتصفح)، والتحديث التلقائي يعمل حتى لو لم يتوفر
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => { /* التطبيق يعمل بدونه */ });
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => { stopUpdater = startUpdater(reg); })
+      .catch(() => { stopUpdater = startUpdater(); });
+  } else {
+    stopUpdater = startUpdater();
   }
+  return () => { stopUpdater(); };
 }
 
 const isStandalone = () =>

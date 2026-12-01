@@ -12,6 +12,9 @@ const font = IBM_Plex_Sans_Arabic({
   variable: '--font',
 });
 
+// كل الصفحات تُبنى عند الطلب ولا تُخزَّن نسخة HTML ثابتة، فلا يعلق أي وسيط (Nginx/CDN) على نسخة قديمة بعد النشر
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: { default: 'هاتلي', template: '%s — هاتلي' },
   description: 'توصيل سريع ومنظم للمطابع وشركات الدعاية',

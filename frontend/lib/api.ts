@@ -1,4 +1,6 @@
 // الافتراضي /api (نفس عنوان الموقع، ويحوّله Next للخادم). عنوان خارجي يُستعمل فقط إن ضُبط صراحةً وليس localhost
+import { updateGuard } from './updateGuard';
+
 const ENV_BASE = process.env.NEXT_PUBLIC_API_URL;
 const BASE = ENV_BASE && !/localhost|127\.0\.0\.1/.test(ENV_BASE) ? ENV_BASE : '/api';
 const TOKEN_KEY = 'hatli_token';
@@ -51,14 +53,21 @@ export async function api<T>(path: string, { method = 'GET', body, auth = true }
     if (token) headers['Authorization'] = `Bearer ${token}`;
   }
 
-  let res: Response;
+  // العمليات التي تغيّر بيانات (غير GET) تمنع تحديث التطبيق التلقائي حتى تنتهي
+  const mutating = method !== 'GET';
+  if (mutating) updateGuard.begin();
+  let res!: Response;
+  let data: { message?: string | string[] } | null;
   try {
-    res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch {
-    throw new ApiError(0, 'تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.');
+    try {
+      res = await fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    } catch {
+      throw new ApiError(0, 'تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.');
+    }
+    data = await res.json().catch(() => null);
+  } finally {
+    if (mutating) updateGuard.end();
   }
-
-  const data = await res.json().catch(() => null);
   if (!res.ok) {
     if (res.status === 401 && auth && typeof window !== 'undefined') {
       window.dispatchEvent(new Event('hatli:unauthorized'));

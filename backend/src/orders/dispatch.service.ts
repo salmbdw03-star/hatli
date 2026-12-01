@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -40,7 +41,16 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
     try {
       const cfg = await this.settings.get('DISPATCH');
       const pending = await this.prisma.trip.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'asc' }, take: 100 });
-      for (const trip of pending) {
+      // مشاوير المجموعة الواحدة تُوزَّع كوحدة واحدة: نعالج أصغرها ترتيباً وننسخ حالة العرض لبقية أفرادها
+      const leads = new Map<string, any>();
+      const work: any[] = [];
+      for (const t of pending) {
+        if (!t.groupId) { work.push(t); continue; }
+        const cur = leads.get(t.groupId);
+        if (!cur || t.sequence < cur.sequence) leads.set(t.groupId, t);
+      }
+      work.push(...leads.values());
+      for (const trip of work) {
         try {
           await this.step(trip, cfg);
         } catch (e) {
@@ -49,6 +59,14 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       }
     } finally {
       this.running = false;
+    }
+  }
+
+  /** يحفظ حالة التوزيع للمشوار، وينسخها لبقية المنتظرين من مجموعته */
+  private async save(trip: { id: string; groupId: string | null }, data: Prisma.TripUncheckedUpdateManyInput) {
+    await this.prisma.trip.update({ where: { id: trip.id }, data });
+    if (trip.groupId) {
+      await this.prisma.trip.updateMany({ where: { groupId: trip.groupId, status: 'PENDING', id: { not: trip.id } }, data });
     }
   }
 
@@ -62,7 +80,7 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
       return;
     }
     if (now - trip.dispatchStartAt.getTime() > cfg.totalSeconds * 1000) {
-      await this.prisma.trip.update({ where: { id: trip.id }, data: { adminAlertAt: new Date(), offeredToId: null, offerExpiresAt: null } });
+      await this.save(trip, { adminAlertAt: new Date(), offeredToId: null, offerExpiresAt: null });
       void this.push.notifyAdmins({ title: 'مشوار بلا مندوب', body: 'لم يقبل أحد مشواراً. عيّن مندوباً يدوياً.', url: '/admin', tag: 'alert', urgent: true });
       return;
     }
@@ -74,17 +92,19 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
 
     const next = await this.nearestDriver(trip, tried, cfg.radiusKm);
     if (next) {
-      void this.push.notify(next, { title: 'طلب جديد', body: [trip.pickupText, trip.dropText].filter(Boolean).join(' ← ') || 'افتح التطبيق للتفاصيل', url: '/driver', tag: `offer-${trip.id}`, urgent: true });
+      const n = trip.groupId ? await this.prisma.trip.count({ where: { groupId: trip.groupId, status: 'PENDING' } }) : 1;
+      void this.push.notify(next, {
+        title: n > 1 ? `${n} طلبات جديدة` : 'طلب جديد',
+        body: [trip.pickupText, trip.dropText].filter(Boolean).join(' ← ') || 'افتح التطبيق للتفاصيل',
+        url: '/driver', tag: `offer-${trip.id}`, urgent: true,
+      });
     }
-    await this.prisma.trip.update({
-      where: { id: trip.id },
-      data: next
-        ? { offeredToId: next, offerExpiresAt: new Date(now + cfg.acceptSeconds * 1000), triedDriverIds: tried }
-        : { offeredToId: null, offerExpiresAt: null, triedDriverIds: tried },
-    });
+    await this.save(trip, next
+      ? { offeredToId: next, offerExpiresAt: new Date(now + cfg.acceptSeconds * 1000), triedDriverIds: tried }
+      : { offeredToId: null, offerExpiresAt: null, triedDriverIds: tried });
   }
 
-  private async nearestDriver(trip: { id: string; pickupLat: number; pickupLng: number }, tried: string[], radiusKm: number): Promise<string | null> {
+  private async nearestDriver(trip: { id: string; groupId?: string | null; pickupLat: number; pickupLng: number }, tried: string[], radiusKm: number): Promise<string | null> {
     const since = new Date(Date.now() - FRESH_LOCATION_MS);
     const candidates = await this.prisma.driverProfile.findMany({
       where: {
@@ -98,7 +118,11 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
 
     // مندوب وصله عرض لمشوار آخر الآن لا نعرض عليه ثانياً
     const offered = await this.prisma.trip.findMany({
-      where: { status: 'PENDING', offeredToId: { not: null }, offerExpiresAt: { gt: new Date() }, id: { not: trip.id } },
+      where: {
+        status: 'PENDING', offeredToId: { not: null }, offerExpiresAt: { gt: new Date() }, id: { not: trip.id },
+        // عرض نفس المجموعة لا يُحسب عرضاً لمشوار آخر
+        ...(trip.groupId ? { OR: [{ groupId: null }, { groupId: { not: trip.groupId } }] } : {}),
+      },
       select: { offeredToId: true },
     });
     const taken = new Set(offered.map((o) => o.offeredToId));
@@ -107,7 +131,8 @@ export class DispatchService implements OnModuleInit, OnModuleDestroy {
     for (const c of candidates) {
       if (taken.has(c.userId)) continue;
       const d = distanceMeters(trip.pickupLat, trip.pickupLng, c.lat, c.lng);
-      if (d <= radiusKm * 1000 && (!best || d < best.d)) best = { id: c.userId, d };
+      // نطاق 0 = مفتوح بلا حد: الطلب يصل لأقرب مندوب متاح مهما كانت المسافة
+      if ((radiusKm <= 0 || d <= radiusKm * 1000) && (!best || d < best.d)) best = { id: c.userId, d };
     }
     return best?.id ?? null;
   }

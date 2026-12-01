@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DriverPage } from '@/components/DriverPage';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
-import { InstallCard, PushNudge } from '@/components/PwaCards';
+import { PushNudge } from '@/components/PwaCards';
 import { Route } from '@/components/trip';
 import { Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -224,8 +224,6 @@ function Content() {
       </section>
 
       <LocationGate />
-
-      <InstallCard dismissible />
 
       <PushNudge />
 

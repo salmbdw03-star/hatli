@@ -9,7 +9,7 @@ export const SETTING_DEFAULTS = {
   // مدد البحث عن مندوب
   DISPATCH: {
     acceptSeconds: 30,      // مهلة قبول المندوب
-    radiusKm: 5,            // نطاق البحث
+    radiusKm: 0,            // نطاق البحث بالكيلومتر (0 = مفتوح بلا حد)
     totalSeconds: 180,      // مدة البحث الكلية قبل تنبيه الأدمن
     adminWindowSeconds: 120 // مهلة التعيين اليدوي بعد التنبيه
   },

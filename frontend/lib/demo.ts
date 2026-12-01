@@ -85,8 +85,8 @@ function driverHome(): DriverHome {
   return {
     name: 'مندوب تجريبي', isAvailable: S.available, balance: String(S.driverBalance),
     todayTrips: S.history.filter((h) => new Date(h.deliveredAt).toDateString() === new Date().toDateString()).length,
-    active: S.active && { id: S.active.id, status: S.active.status, notes: 'اتصل عند الوصول', net: '6', company: { name: 'مطبعة النور', phone: '218910000000' }, pickup, drop },
-    offer: S.offer && !S.active ? { id: S.offer.id, notes: '٢٠٠ كرت شخصي + بنر صغير، الدور الثاني، اتصل عند الوصول', net: '6', distanceKm: '3.4', minutes: 14, secondsLeft: Math.round((S.offer.expires - now) / 1000), company: 'مطبعة النور', pickup, drop, toPickupKm: 1.2 } : null,
+    active: S.active && { id: S.active.id, label: 'O1', groupId: null, status: S.active.status, notes: 'اتصل عند الوصول', net: '6', company: { name: 'مطبعة النور', phone: '218910000000' }, pickup, drop },
+    offer: S.offer && !S.active ? { id: S.offer.id, label: 'O1', groupId: null, notes: '٢٠٠ كرت شخصي + بنر صغير، الدور الثاني، اتصل عند الوصول', net: '6', distanceKm: '3.4', minutes: 14, secondsLeft: Math.round((S.offer.expires - now) / 1000), company: 'مطبعة النور', pickup, drop, toPickupKm: 1.2 } : null,
   };
 }
 

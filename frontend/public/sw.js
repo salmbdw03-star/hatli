@@ -1,11 +1,19 @@
 /* هاتلي — Service Worker
-   وظيفتان فقط: صفحة «لا يوجد اتصال» عند انقطاع الشبكة، واستقبال الإشعارات الخارجية.
-   لا نخزّن بيانات التطبيق ولا الـ API، حتى لا يرى المستخدم معلومات قديمة (أرصدة، حالات مشاوير). */
-const CACHE = 'hatli-shell-v1';
+   وظائفه: صفحة «لا يوجد اتصال» عند انقطاع الشبكة، واستقبال الإشعارات الخارجية.
+   لا يخزّن كود التطبيق (HTML/JS/CSS) ولا الـ API أبداً، فلا يوجد «كاش قديم» يمكن أن يعلق عليه المستخدم:
+   كل فتح للتطبيق يجلب الصفحات من الخادم، وملفات _next/static لها بصمة في اسمها فتتجدد وحدها.
+   لذلك التفعيل الفوري (skipWaiting + claim) آمن هنا، ولا يمكن أن يخلط نسخة قديمة بجديدة.
+   النسخة الجديدة من التطبيق تكتشفها الصفحة نفسها (lib/updater.ts) وتطبّقها في لحظة آمنة. */
+const CACHE = 'hatli-shell-v3'; // ارفع الرقم عند تغيير ملفات الهيكل أدناه
 const SHELL = ['/offline.html', '/icons/icon-192.png', '/icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // reload: نجلب الملفات من الخادم مباشرة، لا من كاش المتصفح
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -16,10 +24,15 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+self.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.mode !== 'navigate') return;
-  e.respondWith(fetch(req).catch(() => caches.match('/offline.html')));
+  // الصفحات دائماً من الشبكة (بدون كاش). صفحة «لا اتصال» فقط عند انقطاع الإنترنت
+  e.respondWith(fetch(req, { cache: 'no-store' }).catch(() => caches.match('/offline.html')));
 });
 
 self.addEventListener('push', (e) => {
@@ -29,8 +42,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil(
     self.registration.showNotification(data.title || 'هاتلي', {
       body: data.body || '',
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
+      icon: '/icons/icon-192.png?v=3',
+      badge: '/icons/badge-96.png?v=3',
       tag: data.tag || undefined,
       renotify: !!data.tag,
       dir: 'rtl',

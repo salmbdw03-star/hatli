@@ -7,7 +7,7 @@ import { BaseKind, DEFAULT_CENTER, MAPBOX_TOKEN, MAPTILER_KEY, OSM_STYLE, styleF
 type ML = typeof import('maplibre-gl');
 
 /** الافتراضي خريطة عادية، وزر «قمر صناعي» يبدّل متى وُجد مفتاح خريطة */
-const DEFAULT_KIND: BaseKind = 'streets';
+const DEFAULT_KIND: BaseKind = 'satellite';
 
 /** ينشئ خريطة MapLibre داخل عنصر، مع أسماء عربية ودعم الاتجاه من اليمين لليسار وبديل عند رفض المفتاح */
 export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: { center?: [number, number]; zoom?: number; interactive?: boolean } = {}) {

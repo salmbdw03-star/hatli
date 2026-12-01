@@ -17,7 +17,7 @@ const OSM_STYLE = {
 };
 
 function mapboxStyle(kind: BaseKind) {
-  const name = kind === 'streets' ? 'streets-v12' : 'satellite-streets-v12';
+  const name = kind === 'streets' ? 'streets-v11' : 'satellite-streets-v12';
   return {
     version: 8 as const,
     sources: {

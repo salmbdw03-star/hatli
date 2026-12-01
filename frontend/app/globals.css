@@ -706,3 +706,14 @@ a.trip-card:hover { border-color: var(--accent); transform: translateY(-1px); }
 .map-place span{background:#fff;color:#1b1030;font-size:12px;font-weight:700;line-height:1.2;padding:3px 8px;border-radius:999px;box-shadow:0 1px 5px rgba(0,0,0,.45);max-width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .map-place i{width:10px;height:10px;border-radius:50%;background:#f0b35a;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.5)}
 .map-place.shared i{background:#7c3aed}
+
+/* ---- مشاوير متعددة: O1 / O2 ---- */
+.olist { display: grid; gap: 8px; }
+.orow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.orow.now { border-color: var(--accent); background: var(--accent-soft); }
+.orow.done { opacity: 0.6; }
+.orow .ol { flex: none; min-width: 38px; text-align: center; font-weight: 800; padding: 3px 8px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }
+.orow .ot { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; }
+.orow .ot span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orow .os { flex: none; font-size: 12px; color: var(--muted); }
+.ol-chip { flex: none; min-width: 38px; text-align: center; font-weight: 800; padding: 3px 8px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); }

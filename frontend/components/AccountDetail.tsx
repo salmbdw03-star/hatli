@@ -60,7 +60,7 @@ export function AccountDetail({ kind, id }: { kind: Kind; id: string }) {
     }
     setDialog(d);
   }
-
+  
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setDialogError('');

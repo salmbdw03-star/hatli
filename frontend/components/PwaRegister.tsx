@@ -4,6 +4,6 @@ import { useEffect } from 'react';
 import { initPwa } from '@/lib/pwa';
 
 export function PwaRegister() {
-  useEffect(() => { initPwa(); }, []);
+  useEffect(() => initPwa(), []);
   return null;
 }

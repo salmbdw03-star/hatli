@@ -24,6 +24,13 @@ export class AuthController {
     return { phone: String((await this.settings.get('SUPPORT_PHONE')) ?? '') };
   }
 
+  /** أسعار التوصيل لصفحة التعريف العامة (بدون تسجيل دخول). تتغير مع إعدادات الأدمن */
+  @Get('pricing')
+  async pricing() {
+    const p = await this.settings.get('PRICING');
+    return { tiers: p.tiers, perExtraKm: p.perExtraKm };
+  }
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
   me(@CurrentUser() user: AuthUser) {

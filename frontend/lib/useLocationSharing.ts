@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { markLocationOk } from './geo';
 
 /** يرسل موقع المندوب للخادم كل ~4 ثوان ما دام متاحاً والصفحة مفتوحة */
 export function useLocationSharing(enabled: boolean) {
@@ -18,6 +19,7 @@ export function useLocationSharing(enabled: boolean) {
     let lastSent = 0;
     const id = navigator.geolocation.watchPosition(
       (p) => {
+        markLocationOk();
         setError('');
         const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
         const h = p.coords.heading;

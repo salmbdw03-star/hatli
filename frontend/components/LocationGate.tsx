@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { locationWasOk, markLocationOk } from '@/lib/geo';
 
 type Perm = 'checking' | 'granted' | 'prompt' | 'denied' | 'insecure' | 'unsupported';
 
@@ -43,10 +44,12 @@ export function LocationGate({ role = 'driver' }: { role?: 'driver' | 'company' 
     if (!window.isSecureContext) { setPerm('insecure'); return; }
     try {
       const st = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
-      setPerm(st.state as Perm);
-      st.onchange = () => setPerm(st.state as Perm);
+      // سفاري يُرجع «prompt» حتى بعد السماح: إن سبق أن اشتغل الموقع فلا نزعج المستخدم من جديد (إلا لو حُظر فعلاً)
+      const apply = () => setPerm(st.state === 'prompt' && locationWasOk() ? 'granted' : (st.state as Perm));
+      apply();
+      st.onchange = apply;
     } catch {
-      setPerm('prompt'); // متصفح لا يدعم الاستعلام عن الإذن (مثل بعض إصدارات سفاري)
+      setPerm(locationWasOk() ? 'granted' : 'prompt'); // متصفح لا يدعم الاستعلام عن الإذن (مثل بعض إصدارات سفاري)
     }
   }, []);
 
@@ -55,7 +58,7 @@ export function LocationGate({ role = 'driver' }: { role?: 'driver' | 'company' 
   function ask() {
     setBusy(true);
     navigator.geolocation.getCurrentPosition(
-      () => { setBusy(false); setPerm('granted'); },
+      () => { markLocationOk(); setBusy(false); setPerm('granted'); },
       (err) => { setBusy(false); setPerm(err.code === err.PERMISSION_DENIED ? 'denied' : 'prompt'); },
       { enableHighAccuracy: true, timeout: 20000 },
     );

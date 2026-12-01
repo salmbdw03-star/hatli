@@ -139,7 +139,8 @@ export default function SettingsPage() {
             });
           }}>
             <Field label="مهلة قبول المندوب (ثانية)" value={accept} onChange={setAccept} ltr inputMode="numeric" />
-            <Field label="نطاق البحث (كم)" value={radius} onChange={setRadius} ltr inputMode="decimal" />
+            <Field label="نطاق البحث (كم)" value={radius} onChange={setRadius} ltr inputMode="decimal"
+              hint="0 = مفتوح بلا حد: يصل الطلب لأقرب مندوب متاح مهما كان بعيداً. أو اكتب رقماً (مثل 10) لحصره بهذا النطاق." />
             <Field label="مدة البحث الكلية (ثانية)" value={total} onChange={setTotal} ltr inputMode="numeric"
               hint="بعدها يصلك تنبيه لتعيين مندوب يدوياً." />
             <Field label="مهلة التعيين اليدوي (ثانية)" value={adminWin} onChange={setAdminWin} ltr inputMode="numeric"

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { OrderStatus, Prisma, TripStatus } from '@prisma/client';
 import { AuditService } from '../common/audit.service';
@@ -5,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { SettingsService } from '../settings/settings.service';
 import { WalletService } from '../wallet/wallet.service';
-import { distanceMeters, ROAD_FACTOR } from './geo.util';
+import { clusterTrips, distanceMeters, GROUP_RADIUS_M, ROAD_FACTOR } from './geo.util';
 import { PointDto, TripInputDto } from './orders.dto';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
@@ -72,13 +73,24 @@ export class OrdersService {
     }
     const commission = D(await this.settings.get('COMMISSION'));
 
+    // مشاوير نفس الاستلام أو نفس التسليم (داخل 100 متر) تأخذ معرّف مجموعة واحداً ليستلمها مندوب واحد
+    const roots = clusterTrips(trips);
+    const size = new Map<number, number>();
+    roots.forEach((r) => size.set(r, (size.get(r) ?? 0) + 1));
+    const groupOf = new Map<number, string>();
+    const groupIds = roots.map((r) => {
+      if ((size.get(r) ?? 0) < 2) return null;
+      if (!groupOf.has(r)) groupOf.set(r, randomUUID());
+      return groupOf.get(r) as string;
+    });
+
     return this.prisma.$transaction(async (tx) => {
       const order = await tx.order.create({
         data: {
           companyId, totalPrice: total,
           trips: {
             create: priced.map(({ t, p }, i) => ({
-              sequence: i + 1,
+              sequence: i + 1, groupId: groupIds[i],
               pickupLat: t.pickup.lat, pickupLng: t.pickup.lng, pickupText: t.pickup.text?.trim() || null,
               dropLat: t.drop.lat, dropLng: t.drop.lng, dropText: t.drop.text?.trim() || null,
               notes: t.notes?.trim() || null,
@@ -169,23 +181,28 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       const busy = await tx.trip.count({ where: { driverId, status: { in: ACTIVE_TRIP } } });
       if (busy > 0) throw new BadRequestException('عندك مشوار جارٍ، أنهِه أولاً');
+      const offered = await tx.trip.findFirst({ where: { id: tripId, status: 'PENDING', offeredToId: driverId, offerExpiresAt: { gt: new Date() } } });
+      if (!offered) throw new BadRequestException('انتهت مهلة العرض أو أُسند لمندوب آخر');
+      // العرض يخص المجموعة كاملة: يقبلها المندوب كلها أو يرفضها
       const res = await tx.trip.updateMany({
-        where: { id: tripId, status: 'PENDING', offeredToId: driverId, offerExpiresAt: { gt: new Date() } },
+        where: {
+          status: 'PENDING', offeredToId: driverId, offerExpiresAt: { gt: new Date() },
+          ...(offered.groupId ? { groupId: offered.groupId } : { id: tripId }),
+        },
         data: { status: 'HEADING_TO_PICKUP', driverId, acceptedAt: new Date(), offeredToId: null, offerExpiresAt: null },
       });
       if (res.count === 0) throw new BadRequestException('انتهت مهلة العرض أو أُسند لمندوب آخر');
-      const trip = await tx.trip.findUnique({ where: { id: tripId } });
-      await this.refreshOrderStatus(tx, trip.orderId);
-      void this.notifyCompany(tripId, 'قبل مندوب طلبك', 'المندوب في الطريق إلى نقطة الاستلام.');
-      return { ok: true };
+      await this.refreshOrderStatus(tx, offered.orderId);
+      void this.notifyCompany(tripId, 'قبل مندوب طلبك', res.count > 1 ? `قبل مندوب ${res.count} طلبات وهو في الطريق إلى نقطة الاستلام.` : 'المندوب في الطريق إلى نقطة الاستلام.');
+      return { ok: true, count: res.count };
     });
   }
 
   async decline(driverId: string, tripId: string) {
     const trip = await this.prisma.trip.findFirst({ where: { id: tripId, status: 'PENDING', offeredToId: driverId } });
     if (!trip) return { ok: true };
-    await this.prisma.trip.update({
-      where: { id: tripId },
+    await this.prisma.trip.updateMany({
+      where: { status: 'PENDING', offeredToId: driverId, ...(trip.groupId ? { groupId: trip.groupId } : { id: tripId }) },
       data: { offeredToId: null, offerExpiresAt: null, triedDriverIds: { push: driverId } },
     });
     return { ok: true };
@@ -204,31 +221,59 @@ export class OrdersService {
     const trip = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'HEADING_TO_PICKUP' } });
     if (!trip) throw new NotFoundException('المشوار غير موجود');
     await this.assertNear(trip, 'pickup', lat, lng);
-    await this.prisma.trip.update({ where: { id: tripId }, data: { status: 'PICKED_UP', pickedUpAt: new Date() } });
-    void this.notifyCompany(tripId, 'تم استلام الطلب', 'المندوب في الطريق إلى نقطة التسليم.');
-    return { ok: true };
+    // مشاوير نفس المجموعة المستلَمة من نفس المكان تُستلم دفعة واحدة
+    const ids = [tripId];
+    if (trip.groupId) {
+      const siblings = await this.prisma.trip.findMany({ where: { groupId: trip.groupId, driverId, status: 'HEADING_TO_PICKUP', id: { not: tripId } } });
+      for (const s of siblings) {
+        if (distanceMeters(trip.pickupLat, trip.pickupLng, s.pickupLat, s.pickupLng) <= GROUP_RADIUS_M) ids.push(s.id);
+      }
+    }
+    await this.prisma.trip.updateMany({ where: { id: { in: ids }, driverId, status: 'HEADING_TO_PICKUP' }, data: { status: 'PICKED_UP', pickedUpAt: new Date() } });
+    // في الطلبات المتعددة نذكر أي مشوار (O1, O2...) تم استلامه
+    const total = await this.prisma.trip.count({ where: { orderId: trip.orderId } });
+    const rows = await this.prisma.trip.findMany({ where: { id: { in: ids } }, select: { sequence: true }, orderBy: { sequence: 'asc' } });
+    const labels = total > 1 ? rows.map((r) => `O${r.sequence}`).join(' و') : null;
+    void this.notifyCompany(tripId, labels ? `تم استلام ${labels}` : 'تم استلام الطلب', 'المندوب في الطريق إلى نقطة التسليم.');
+    return { ok: true, count: ids.length };
   }
 
-  /** التسليم: نفك الحجز، ونحوّل أرباح المندوب والعمولة */
+  /** التسليم: نفك الحجز، ونحوّل أرباح المندوب والعمولة. مشاوير المجموعة المسلَّمة في نفس المكان تُسلَّم معاً */
   async deliver(driverId: string, tripId: string, lat: number, lng: number) {
     const found = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'PICKED_UP' } });
     if (!found) throw new NotFoundException('المشوار غير موجود');
     await this.assertNear(found, 'drop', lat, lng);
 
+    const ids = [tripId];
+    if (found.groupId) {
+      const siblings = await this.prisma.trip.findMany({ where: { groupId: found.groupId, driverId, status: 'PICKED_UP', id: { not: tripId } } });
+      for (const s of siblings) {
+        if (distanceMeters(found.dropLat, found.dropLng, s.dropLat, s.dropLng) <= GROUP_RADIUS_M) ids.push(s.id);
+      }
+    }
+
     const admin = await this.prisma.user.findFirst({ where: { role: 'ADMIN' }, select: { id: true } });
     return this.prisma.$transaction(async (tx) => {
-      const res = await tx.trip.updateMany({ where: { id: tripId, driverId, status: 'PICKED_UP' }, data: { status: 'DELIVERED', deliveredAt: new Date() } });
-      if (res.count === 0) throw new BadRequestException('تم تسليم المشوار مسبقاً');
-      const trip = await tx.trip.findUnique({ where: { id: tripId }, include: { order: true } });
-      const net = trip.price.minus(trip.commission);
-      await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
-      await this.wallet.applyEntry(tx, driverId, net, 'DRIVER_EARNING', 'أرباح مشوار', { orderId: trip.orderId, tripId });
-      if (trip.commission.gt(0) && admin) {
-        await this.wallet.applyEntry(tx, admin.id, trip.commission, 'COMMISSION', 'عمولة مشوار', { orderId: trip.orderId, tripId });
+      let earned = D(0);
+      for (const id of ids) {
+        const res = await tx.trip.updateMany({ where: { id, driverId, status: 'PICKED_UP' }, data: { status: 'DELIVERED', deliveredAt: new Date() } });
+        if (res.count === 0) {
+          if (id === tripId) throw new BadRequestException('تم تسليم المشوار مسبقاً');
+          continue;
+        }
+        const trip = await tx.trip.findUnique({ where: { id }, include: { order: true } });
+        const net = trip.price.minus(trip.commission);
+        await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+        await this.wallet.applyEntry(tx, driverId, net, 'DRIVER_EARNING', 'أرباح مشوار', { orderId: trip.orderId, tripId: id });
+        if (trip.commission.gt(0) && admin) {
+          await this.wallet.applyEntry(tx, admin.id, trip.commission, 'COMMISSION', 'عمولة مشوار', { orderId: trip.orderId, tripId: id });
+        }
+        await this.refreshOrderStatus(tx, trip.orderId);
+        const inOrder = await tx.trip.count({ where: { orderId: trip.orderId } });
+        void this.notifyCompany(id, inOrder > 1 ? `تم تسليم O${trip.sequence}` : 'تم تسليم الطلب', 'يمكنك الآن تقييم المندوب.');
+        earned = earned.plus(net);
       }
-      await this.refreshOrderStatus(tx, trip.orderId);
-      void this.notifyCompany(tripId, 'تم تسليم الطلب', 'يمكنك الآن تقييم المندوب.');
-      return { ok: true, earned: net.toString() };
+      return { ok: true, earned: earned.toString(), count: ids.length };
     });
   }
 
@@ -272,7 +317,7 @@ export class OrdersService {
         }
       : null;
     return {
-      id: t.id, sequence: t.sequence, status: t.status,
+      id: t.id, sequence: t.sequence, label: `O${t.sequence}`, groupId: t.groupId ?? null, status: t.status,
       pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
       drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
       notes: t.notes, distanceKm: t.distanceKm?.toString() ?? null, price: t.price.toString(),

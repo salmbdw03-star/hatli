@@ -62,7 +62,7 @@ export interface TripDriver {
 }
 
 export interface TripView {
-  id: string; orderId?: string; sequence: number; status: TripStatus;
+  id: string; orderId?: string; sequence: number; label?: string; groupId?: string | null; status: TripStatus;
   pickup: Point; drop: Point; notes: string | null; distanceKm: string | null; price: string;
   estimatedMinutes: number | null; cancelReason: string | null; adminAlert: boolean;
   searchPhase?: 'SEARCH' | 'ADMIN' | null; searchSecondsLeft?: number | null;
@@ -89,16 +89,20 @@ export interface SavedPlace { id: string; name: string; lat: number; lng: number
 
 export interface Quote { trips: { km: number; price: string; minutes: number }[]; total: string }
 
+export interface DriverActiveTrip {
+  id: string; label: string; groupId: string | null; status: TripStatus; notes: string | null; net: string;
+  company: { name: string; phone: string }; pickup: Point; drop: Point;
+}
+export interface DriverOfferTrip {
+  id: string; label: string; groupId: string | null; notes: string | null; net: string; distanceKm: string | null; minutes: number | null;
+  secondsLeft: number; company: string; pickup: Point; drop: Point; toPickupKm: number | null;
+}
 export interface DriverHome {
   name: string; isAvailable: boolean; balance: string; todayTrips: number; confirmRadiusM?: number;
-  active: null | {
-    id: string; status: TripStatus; notes: string | null; net: string; company: { name: string; phone: string };
-    pickup: Point; drop: Point;
-  };
-  offer: null | {
-    id: string; notes: string | null; net: string; distanceKm: string | null; minutes: number | null; secondsLeft: number;
-    company: string; pickup: Point; drop: Point; toPickupKm: number | null;
-  };
+  active: null | DriverActiveTrip;
+  activeTrips?: DriverActiveTrip[];
+  offer: null | DriverOfferTrip;
+  offerTrips?: DriverOfferTrip[];
 }
 
 export interface DriverStats {

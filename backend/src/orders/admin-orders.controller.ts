@@ -47,12 +47,14 @@ export class AdminOrdersController {
       if ((await tx.trip.count({ where: { driverId: dto.driverId, status: { in: ACTIVE_TRIP } } })) > 0) {
         throw new BadRequestException('هذا المندوب عنده مشوار جارٍ');
       }
+      const base = await tx.trip.findUnique({ where: { id } });
+      // التعيين يشمل كل المنتظرين من نفس المجموعة (يستلمها مندوب واحد)
       const res = await tx.trip.updateMany({
-        where: { id, status: 'PENDING' },
+        where: base?.groupId ? { groupId: base.groupId, status: 'PENDING' } : { id, status: 'PENDING' },
         data: { status: 'HEADING_TO_PICKUP', driverId: dto.driverId, acceptedAt: new Date(), offeredToId: null, offerExpiresAt: null },
       });
       if (res.count === 0) throw new BadRequestException('المشوار لم يعد بانتظار مندوب');
-      const trip = await tx.trip.findUnique({ where: { id } });
+      const trip = base;
       await this.orders.refreshOrderStatus(tx, trip.orderId);
       await tx.auditLog.create({ data: { actorId: me.id, action: 'TRIP_ASSIGN', targetType: 'Trip', targetId: id, meta: { driverId: dto.driverId } } });
       void this.push.notify(dto.driverId, { title: 'طلب مُعيَّن لك', body: 'عيّنتك الإدارة على مشوار، افتح التطبيق.', url: '/driver', tag: `assign-${id}`, urgent: true });
@@ -75,7 +77,7 @@ export class AdminOrdersController {
         throw new BadRequestException('يمكن سحب المشوار فقط والمندوب في طريقه للاستلام');
       }
       const res = await tx.trip.updateMany({
-        where: { id, status: 'HEADING_TO_PICKUP', driverId: trip.driverId },
+        where: { ...(trip.groupId ? { groupId: trip.groupId } : { id }), status: 'HEADING_TO_PICKUP', driverId: trip.driverId },
         data: {
           status: 'PENDING', driverId: null, acceptedAt: null, offeredToId: null, offerExpiresAt: null,
           adminAlertAt: null, dispatchStartAt: new Date(), triedDriverIds: { push: trip.driverId },
