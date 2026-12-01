@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DriverPage } from '@/components/DriverPage';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
-import { PushNudge } from '@/components/PwaCards';
+import { InstallCard, PushNudge } from '@/components/PwaCards';
 import { Route } from '@/components/trip';
 import { Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -16,9 +16,10 @@ import { ContactSupport } from '@/components/ContactSupport';
 import { LocationGate } from '@/components/LocationGate';
 import { useSheetHeight } from '@/lib/useSheetHeight';
 import { useLocationSharing } from '@/lib/useLocationSharing';
-import { DriverHome } from '@/lib/types';
+import { DriverActiveTrip, DriverHome, DriverOfferTrip } from '@/lib/types';
+import { nextStop, Stop } from '@/lib/stops';
 
-function Offer({ o, onDone }: { o: NonNullable<DriverHome['offer']>; onDone: () => void }) {
+function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTrip[]; onDone: () => void }) {
   const [left, setLeft] = useState(o.secondsLeft);
   const act = useAction();
 
@@ -40,16 +41,26 @@ function Offer({ o, onDone }: { o: NonNullable<DriverHome['offer']>; onDone: () 
           <span className="timer" aria-label={`${left} ثانية`}>{left}</span>
         </div>
         <div className="countbar"><i style={{ width: `${Math.min(100, (left / 30) * 100)}%` }} /></div>
-        <div className="kv"><span className="k">ربحك</span><strong className="num big-gain">{formatMoney(o.net)}</strong></div>
-        <Route pickup={o.pickup} drop={o.drop} />
-        {o.notes && <div className="note"><b>وصف الطلب:</b> {o.notes}</div>}
+        <div className="kv"><span className="k">{group.length > 1 ? `ربحك من ${group.length} طلبات` : 'ربحك'}</span><strong className="num big-gain">{formatMoney(group.reduce((a, t) => a + Number(t.net), 0).toFixed(3))}</strong></div>
+        {group.length > 1
+          ? group.map((t) => (
+            <div key={t.id} className="stack" style={{ gap: 6 }}>
+              <div className="row"><strong className="pill">{t.label}</strong><span className="small muted">ربح {formatMoney(t.net)}</span></div>
+              <Route pickup={t.pickup} drop={t.drop} />
+              {t.notes && <div className="note"><b>وصف الطلب:</b> {t.notes}</div>}
+            </div>
+          ))
+          : <>
+            <Route pickup={o.pickup} drop={o.drop} />
+            {o.notes && <div className="note"><b>وصف الطلب:</b> {o.notes}</div>}
+          </>}
         <div className="small muted">
-          {o.distanceKm && <>المشوار {o.distanceKm} كم</>}
-          {o.minutes ? <> · حوالي {o.minutes} دقيقة</> : null}
+          {group.length === 1 && o.distanceKm && <>المشوار {o.distanceKm} كم</>}
+          {group.length === 1 && o.minutes ? <> · حوالي {o.minutes} دقيقة</> : null}
           {o.toPickupKm != null && <> · الاستلام يبعد عنك {o.toPickupKm} كم</>}
         </div>
         {act.error && <div className="alert">{act.error}</div>}
-        <button className="btn primary big" disabled={act.busy || left === 0} onClick={accept}>قبول</button>
+        <button className="btn primary big" disabled={act.busy || left === 0} onClick={accept}>{group.length > 1 ? 'قبول الكل' : 'قبول'}</button>
         <button className="btn ghost" disabled={act.busy} onClick={decline}>رفض</button>
       </div>
     </div>
@@ -87,13 +98,47 @@ function LocStatus({ shareOn, error, sentAt, hasFix }: { shareOn: boolean; error
   return <div className={`small ${bad ? 'danger-text' : 'muted'}`}>{text}</div>;
 }
 
-function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable<DriverHome['active']>; onDone: () => void; loc: { shareOn: boolean; error: string; sentAt: number | null }; radius: number; me: { lat: number; lng: number; heading?: number | null } | null; onLocation: (p: { lat: number; lng: number }) => void }) {
+/** قائمة مشاوير الطلب O1, O2... وحالة كل واحد، والمحطة الحالية مظللة */
+function OList({ all, stop }: { all: DriverActiveTrip[]; stop: Stop }) {
+  if (all.length < 2) return null;
+  return (
+    <div className="olist">
+      {all.map((t) => {
+        const picked = t.status === 'PICKED_UP';
+        return (
+          <div key={t.id} className={`orow ${stop.trips.some((x) => x.id === t.id) ? 'now' : ''} ${picked && stop.kind === 'pickup' ? 'done' : ''}`}>
+            <span className="ol">{t.label}</span>
+            <div className="ot">
+              <span>من: {t.pickup.text || 'الاستلام'}</span>
+              <span>إلى: {t.drop.text || 'التسليم'}</span>
+            </div>
+            <span className="os">{picked ? 'تم الاستلام ✓' : 'بانتظار الاستلام'}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: Stop; all: DriverActiveTrip[]; onDone: () => void; loc: { shareOn: boolean; error: string; sentAt: number | null }; radius: number; me: { lat: number; lng: number; heading?: number | null } | null; onLocation: (p: { lat: number; lng: number }) => void }) {
   const act = useAction();
   const [full, setFull] = useState(true);
   const [stats, setStats] = useState<TrackStats | null>(null);
   const { root, sheet } = useSheetHeight(full);
-  const toPickup = a.status === 'HEADING_TO_PICKUP';
-  const target = toPickup ? a.pickup : a.drop;
+  const a = stop.trips[0];
+  const toPickup = stop.kind === 'pickup';
+  const target = stop.target;
+  const multi = all.length > 1;
+  const labels = stop.trips.map((t) => t.label).join(' و ');
+  const mapPickup = toPickup ? target : a.pickup;
+  const mapDrop = toPickup ? a.drop : target;
+  const net = stop.trips.reduce((x, t) => x + Number(t.net), 0).toFixed(3);
+  const notes = stop.trips.filter((t) => t.notes);
+  const notesView = notes.map((t) => <div key={t.id} className="note"><b>وصف الطلب{multi ? ` ${t.label}` : ''}:</b> {t.notes}</div>);
+  const stageText = (toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم') + (multi ? ` · ${labels}` : '');
+  const btnText = toPickup
+    ? (stop.trips.length > 1 ? `وصلت واستلمت الكل (${labels})` : multi ? `وصلت واستلمت ${labels}` : 'وصلت واستلمت الطلب')
+    : (stop.trips.length > 1 ? `تم تسليم الكل (${labels})` : multi ? `تم تسليم ${labels}` : 'تم التسليم');
 
   const confirm = async () => {
     const r = await act.run(async () => {
@@ -111,7 +156,7 @@ function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable
   );
   const confirmBtn = (
     <button className="btn primary big" disabled={act.busy} onClick={confirm}>
-      {act.busy ? 'جارٍ التأكيد...' : toPickup ? 'وصلت واستلمت الطلب' : 'تم التسليم'}
+      {act.busy ? 'جارٍ التأكيد...' : btnText}
     </button>
   );
 
@@ -122,12 +167,12 @@ function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable
     const km = stats ? stats.remainingKm : dist != null ? dist / 1000 : null;
     return (
       <div className="trip-full" ref={root}>
-        <TrackMap mode="driver" height="100%" driver={me} pickup={a.pickup} drop={a.drop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
+        <TrackMap mode="driver" height="100%" driver={me} pickup={mapPickup} drop={mapDrop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
 
         <div className="nav-top">
           <div className="row between">
-            <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم'}</span>
-            <strong className="num trip-full-gain">{formatMoney(a.net)}</strong>
+            <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{stageText}</span>
+            <strong className="num trip-full-gain">{formatMoney(net)}</strong>
             <button type="button" className="map-round wide" onClick={() => setFull(false)}>الرئيسية</button>
           </div>
           <div className="route-one"><i className={`pin ${toPickup ? 'a' : 'b'}`} /><span>{target.text || (toPickup ? 'نقطة الاستلام' : 'نقطة التسليم')}</span></div>
@@ -136,11 +181,12 @@ function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable
             {stats && <> · <b className="num">{stats.minutes}</b> دقيقة{!stats.real && ' (تقريبي)'}</>}
           </div>
           <LocStatus shareOn={loc.shareOn} error={loc.error} sentAt={loc.sentAt} hasFix={!!me} />
-          {a.notes && <div className="note"><b>وصف الطلب:</b> {a.notes}</div>}
+          {notesView}
         </div>
 
         <div className="trip-sheet stack" ref={sheet}>
           {!me && <EnableLocation onGranted={onLocation} />}
+          <OList all={all} stop={stop} />
           <div className="row">
             <a className="btn ghost" style={{ flex: 1 }} href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
             <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
@@ -158,18 +204,18 @@ function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable
   return (
     <section className="card trip-card stack reveal">
       <div className="row between">
-        <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم'}</span>
-        <strong className="num">{formatMoney(a.net)}</strong>
+        <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{stageText}</span>
+        <strong className="num">{formatMoney(net)}</strong>
       </div>
-      <Route pickup={a.pickup} drop={a.drop} />
-      <MapView height={full ? '100%' : 260} route={me ? { from: me, to: target } : { from: a.pickup, to: a.drop }} markers={[
-        { id: 'pickup', lat: a.pickup.lat, lng: a.pickup.lng, kind: 'pickup', label: 'الاستلام' },
-        { id: 'drop', lat: a.drop.lat, lng: a.drop.lng, kind: 'drop', label: 'التسليم' },
+      {multi ? <OList all={all} stop={stop} /> : <Route pickup={a.pickup} drop={a.drop} />}
+      <MapView height={full ? '100%' : 260} route={me ? { from: me, to: target } : { from: mapPickup, to: mapDrop }} markers={[
+        { id: 'pickup', lat: mapPickup.lat, lng: mapPickup.lng, kind: 'pickup', label: 'الاستلام' },
+        { id: 'drop', lat: mapDrop.lat, lng: mapDrop.lng, kind: 'drop', label: 'التسليم' },
         ...(me ? [{ id: 'me', lat: me.lat, lng: me.lng, kind: 'me' as const }] : []),
       ] as MapMarker[]} />
       <button className="btn ghost" onClick={() => setFull(true)}>عرض الخريطة كاملة</button>
       {!me && <EnableLocation onGranted={onLocation} />}
-      {a.notes && <div className="note"><b>وصف الطلب:</b> {a.notes}</div>}
+      {notesView}
       {links}
       {act.error && <div className="alert">{act.error}</div>}
       {confirmBtn}
@@ -180,10 +226,11 @@ function ActiveTrip({ a, onDone, me, onLocation, loc, radius }: { a: NonNullable
 }
 
 function Content() {
-  const { data, error, reload } = useApi<DriverHome>('/driver/home', 3000);
+  const { data, error, reload } = useApi<DriverHome>('/driver/home', 4000);
   const act = useAction();
   const sharing = useLocationSharing(!!data?.isAvailable);
   const seenOffer = useRef<string | null>(null);
+  const chosen = useRef<string | null>(null); // المحطة المختارة، تبقى حتى تنتهي فلا تتبدل أثناء الحركة
   // موقع التقطه زر «تشغيل الموقع الآن» حتى يصل أول تحديث من التتبع
   const [manual, setManual] = useState<{ lat: number; lng: number } | null>(null);
   const me = sharing.last ?? manual;
@@ -203,6 +250,11 @@ function Content() {
     await act.run(() => api('/driver/availability', { method: 'POST', body: { available: v } }));
     reload();
   };
+
+  const allActive = data?.activeTrips ?? (data?.active ? [data.active] : []);
+  const stop = nextStop(allActive, me, chosen.current);
+  chosen.current = stop ? stop.trips[0].id : null;
+  const offerGroup = data?.offerTrips && data.offerTrips.length > 0 ? data.offerTrips : data?.offer ? [data.offer] : [];
 
   return (
     <>
@@ -225,15 +277,17 @@ function Content() {
 
       <LocationGate />
 
+      <InstallCard dismissible />
+
       <PushNudge />
 
-      {data?.active && <ActiveTrip a={data.active} onDone={reload} me={me} onLocation={onLocation} loc={{ shareOn: !!data.isAvailable, error: sharing.sendError || sharing.error, sentAt: sharing.sentAt }} radius={data.confirmRadiusM ?? 100} />}
+      {data && stop && <ActiveTrip key={stop.kind} stop={stop} all={allActive} onDone={reload} me={me} onLocation={onLocation} loc={{ shareOn: !!data.isAvailable, error: sharing.sendError || sharing.error, sentAt: sharing.sentAt }} radius={data.confirmRadiusM ?? 100} />}
 
-      {data && !data.active && !data.offer && data.isAvailable && (
+      {data && !stop && !data.offer && data.isAvailable && (
         <div className="card waiting reveal"><i className="radar" aria-hidden="true" /><span>بانتظار طلب قريب منك...</span></div>
       )}
 
-      {data?.offer && !data.active && <Offer o={data.offer} onDone={reload} />}
+      {data?.offer && !stop && <Offer o={data.offer} group={offerGroup} onDone={reload} />}
     </>
   );
 }
