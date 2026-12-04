@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
+import { InstallBar } from '@/components/InstallBar';
 import { Wordmark } from '@/components/Wordmark';
 import { api, ApiError } from '@/lib/api';
 import { homePath, useAuth } from '@/lib/auth';
@@ -44,6 +45,8 @@ export default function LoginPage() {
   }
 
   return (
+    <>
+      <InstallBar />
     <main className="page login">
       <div className="login-bg" aria-hidden="true">
         <span className="orb a" />
@@ -122,5 +125,6 @@ export default function LoginPage() {
         </div>
       )}
     </main>
+    </>
   );
 }

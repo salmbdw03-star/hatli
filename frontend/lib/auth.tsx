@@ -46,6 +46,17 @@ function readGuest(): SessionUser | null {
   }
 }
 
+const USER_KEY = 'hatli_user';
+function readCachedUser(): SessionUser | null {
+  try {
+    const u = JSON.parse(localStorage.getItem(USER_KEY) || 'null') as SessionUser | null;
+    return u && u.id && u.role && tokenStore.get() ? u : null;
+  } catch { return null; }
+}
+function cacheUser(u: SessionUser | null) {
+  try { if (u) localStorage.setItem(USER_KEY, JSON.stringify(u)); else localStorage.removeItem(USER_KEY); } catch { /* غير متاح */ }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,14 +72,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
       return;
     }
+    // أول رسمة فوراً من نسخة محفوظة لآخر مستخدم (بدون انتظار الشبكة)، ثم نتحقق من الخادم في الخلفية
+    const cached = readCachedUser();
+    if (cached) { setUser(cached); setLoading(false); }
     api<SessionUser>('/auth/me')
-      .then(setUser)
-      .catch(() => tokenStore.clear())
+      .then((u) => { setUser(u); cacheUser(u); })
+      .catch((e: unknown) => {
+        // نخرج المستخدم فقط لو الخادم رفض الجلسة فعلاً. ضعف الإنترنت لا يسجّل خروجاً
+        if ((e as { status?: number })?.status === 401 || (e as { status?: number })?.status === 403) {
+          tokenStore.clear(); cacheUser(null); setUser(null);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
   const logout = useCallback(() => {
-    tokenStore.clear();
+    tokenStore.clear(); cacheUser(null);
     try { sessionStorage.removeItem(GUEST_KEY); } catch { /* غير متاح */ }
     setUser(null);
   }, []);
@@ -81,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setSession = useCallback((result: LoginResult) => {
     tokenStore.set(result.token);
+    cacheUser(result.user);
     setUser(result.user);
   }, []);
 

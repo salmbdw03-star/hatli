@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { InstallBar } from '@/components/InstallBar';
 import { Wordmark } from '@/components/Wordmark';
 import { homePath, useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
@@ -63,6 +64,7 @@ export default function Index() {
   return (
     <div className="land">
       <header className="land-nav">
+        <InstallBar />
         <div className="land-wrap row between">
           <Wordmark />
           <nav className="row" style={{ gap: 18 }}>

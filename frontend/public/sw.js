@@ -4,7 +4,7 @@
    كل فتح للتطبيق يجلب الصفحات من الخادم، وملفات _next/static لها بصمة في اسمها فتتجدد وحدها.
    لذلك التفعيل الفوري (skipWaiting + claim) آمن هنا، ولا يمكن أن يخلط نسخة قديمة بجديدة.
    النسخة الجديدة من التطبيق تكتشفها الصفحة نفسها (lib/updater.ts) وتطبّقها في لحظة آمنة. */
-const CACHE = 'hatli-shell-v3'; // ارفع الرقم عند تغيير ملفات الهيكل أدناه
+const CACHE = 'hatli-shell-v4'; // ارفع الرقم عند تغيير ملفات الهيكل أدناه
 const SHELL = ['/offline.html', '/icons/icon-192.png', '/icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
@@ -20,6 +20,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => (self.registration.navigationPreload ? self.registration.navigationPreload.enable().catch(() => {}) : null))
       .then(() => self.clients.claim()),
   );
 });
@@ -32,7 +33,15 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.mode !== 'navigate') return;
   // الصفحات دائماً من الشبكة (بدون كاش). صفحة «لا اتصال» فقط عند انقطاع الإنترنت
-  e.respondWith(fetch(req, { cache: 'no-store' }).catch(() => caches.match('/offline.html')));
+  // navigationPreload: الطلب يخرج للشبكة بالتوازي مع إقلاع الـ Service Worker (يوفّر ثواني على iOS)
+  e.respondWith((async () => {
+    try {
+      const pre = e.preloadResponse ? await e.preloadResponse : null;
+      return pre || await fetch(req, { cache: 'no-store' });
+    } catch {
+      return (await caches.match('/offline.html')) || Response.error();
+    }
+  })());
 });
 
 self.addEventListener('push', (e) => {
@@ -42,8 +51,8 @@ self.addEventListener('push', (e) => {
   e.waitUntil(
     self.registration.showNotification(data.title || 'هاتلي', {
       body: data.body || '',
-      icon: '/icons/icon-192.png?v=3',
-      badge: '/icons/badge-96.png?v=3',
+      icon: '/icons/icon-192.png?v=4',
+      badge: '/icons/badge-96.png?v=4',
       tag: data.tag || undefined,
       renotify: !!data.tag,
       dir: 'rtl',

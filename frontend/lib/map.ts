@@ -17,7 +17,7 @@ const OSM_STYLE = {
 };
 
 function mapboxStyle(kind: BaseKind) {
-  const name = kind === 'streets' ? 'streets-v11' : 'satellite-streets-v12';
+  const name = kind === 'streets' ? 'streets-v12' : 'satellite-streets-v12';
   return {
     version: 8 as const,
     sources: {
@@ -145,15 +145,33 @@ export function parseLatLng(s: string): { lat: number; lng: number } | null {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
-/** هل النص رابط خرائط جوجل (طويل أو مختصر)؟ */
-export const isMapsLink = (s: string) => /^https?:\/\/\S*(google\.[a-z.]+\/maps|goo\.gl|g\.co\/)/i.test(s.trim());
-/** إحداثيات من رابط جوجل الكامل مباشرة (المختصر يحتاج الخادم) */
+/** يستخرج رابط جوجل ماب من نص (مثلاً رسالة مشاركة فيها اسم المكان ثم الرابط) */
+export function extractMapsLink(s: string): string | null {
+  const m = s.match(/https?:\/\/[^\s<>"']+/gi);
+  if (!m) return null;
+  return m.find((u) => isMapsLink(u)) ?? null;
+}
+/** هل النص رابط خرائط جوجل (طويل أو مختصر أو مشاركة جوال)؟ */
+export const isMapsLink = (s: string) =>
+  /^https?:\/\/(?:[a-z0-9-]+\.)*(?:google\.[a-z.]+\/maps|google\.[a-z.]+\/?\?|maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/|g\.page\/|share\.google\/)/i.test(s.trim());
+/** إحداثيات من رابط جوجل الكامل مباشرة (المختصر وPlace ID يحتاجان الخادم) */
 export function parseMapsUrl(s: string): { lat: number; lng: number } | null {
-  let t = s;
-  try { t = decodeURIComponent(s); } catch { /* كما هو */ }
-  const m = t.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/) || t.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/)
-    || t.match(/[?&](?:q|ll|query|destination|center)=(-?\d{1,2}\.\d+)[, ](-?\d{1,3}\.\d+)/);
-  return m ? { lat: parseFloat(m[1]), lng: parseFloat(m[2]) } : null;
+  let t = s.replace(/\+/g, ' ');
+  try { t = decodeURIComponent(t); } catch { /* كما هو */ }
+  const N = '-?\\d{1,3}(?:\\.\\d+)?';
+  const pats = [
+    new RegExp(`!3d(${N})!4d(${N})`),
+    new RegExp(`[?&](?:q|ll|query|destination|daddr|center)=(?:loc:)?\\s*(${N})\\s*[, ]\\s*(${N})(?:[&#]|$)`),
+    new RegExp(`/maps/(?:place|search|dir)/(?:[^/]*/)*?(${N}),\\s*(${N})(?:[/?#,]|$)`),
+    new RegExp(`@(${N}),(${N})`),
+  ];
+  for (const p of pats) {
+    const m = t.match(p);
+    if (!m) continue;
+    const lat = parseFloat(m[1]); const lng = parseFloat(m[2]);
+    if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return { lat, lng };
+  }
+  return null;
 }
 
 /** مفتاح Google Maps. إن وُجد تُستعمل خرائط جوجل بدل MapTiler. يوضع في .env.local باسم NEXT_PUBLIC_GOOGLE_MAPS_KEY */

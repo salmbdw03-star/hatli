@@ -10,6 +10,7 @@ interface InstallEvent extends Event {
 }
 
 let deferred: InstallEvent | null = null;
+let justInstalled = false; // تم التثبيت للتو والصفحة ما زالت في المتصفح
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
 
@@ -22,7 +23,7 @@ export function initPwa(): () => void {
     deferred = e as InstallEvent;
     notify();
   });
-  window.addEventListener('appinstalled', () => { deferred = null; notify(); });
+  window.addEventListener('appinstalled', () => { deferred = null; justInstalled = true; notify(); });
   // الـ Service Worker يُفحص من الخادم في كل مرة (بدون كاش المتصفح)، والتحديث التلقائي يعمل حتى لو لم يتوفر
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
@@ -77,7 +78,7 @@ export function useInstall() {
     notify();
   }, []);
 
-  return { installed: isStandalone(), canPrompt: !!deferred, ios: isIOS(), install, device: getDevice() };
+  return { installed: isStandalone() || justInstalled, canPrompt: !!deferred, ios: isIOS(), install, device: getDevice() };
 }
 
 // ---------- الإشعارات الخارجية ----------

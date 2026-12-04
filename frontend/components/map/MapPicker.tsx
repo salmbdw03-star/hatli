@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
-import { DEFAULT_CENTER, FoundPlace, isMapsLink, parseLatLng, parseMapsUrl, reverseGeocode, searchPlaces } from '@/lib/map';
+import { DEFAULT_CENTER, FoundPlace, extractMapsLink, parseLatLng, parseMapsUrl, reverseGeocode, searchPlaces } from '@/lib/map';
 import { getPosition } from '@/lib/geo';
 import { useMapLibre } from '@/lib/useMapLibre';
 import { Point } from '@/lib/types';
@@ -30,6 +30,7 @@ export default function MapPicker({
   const [searching, setSearching] = useState(false);
   const [label, setLabel] = useState('');
   const [error, setError] = useState('');
+  const [mapsErr, setMapsErr] = useState('');
   const [desc, setDesc] = useState(describe?.initial ?? '');
   const picked = useRef<{ name: string; lat: number; lng: number } | null>(null); // مكان اختاره الزبون من نتائج البحث
   const seq = useRef(0);
@@ -108,19 +109,21 @@ export default function MapPicker({
     if (text.length < 2) { setResults(null); return; }
     const t = setTimeout(async () => {
       const my = ++seq.current;
-      // رابط من جوجل ماب: نقرأ الموقع منه وننتقل له مباشرة
-      if (isMapsLink(text)) {
-        let gp = parseMapsUrl(text);
-        if (!gp) {
-          setSearching(true);
-          try { gp = await api<{ lat: number; lng: number }>(`/me/resolve-map?url=${encodeURIComponent(text)}`); } catch { gp = null; }
+      // رابط من جوجل ماب (حتى لو داخل رسالة مشاركة): نقرأ الموقع منه وننتقل له مباشرة
+      const link = extractMapsLink(text);
+      if (link) {
+        let gp: { lat: number; lng: number; name?: string } | null = parseMapsUrl(link);
+        if (!gp || /place_id|query_place_id|ftid|cid=/.test(link)) {
+          setSearching(true); setMapsErr('');
+          try { gp = await api<{ lat: number; lng: number; name?: string }>(`/me/resolve-map?url=${encodeURIComponent(link)}`); }
+          catch (e) { gp = null; setMapsErr((e as Error).message || 'تعذّر قراءة الرابط'); }
           if (my !== seq.current) return;
           setSearching(false);
         }
         if (gp) {
-          picked.current = null;
+          picked.current = gp.name ? { name: gp.name, lat: gp.lat, lng: gp.lng } : null;
           mapRef.current?.flyTo({ center: [gp.lng, gp.lat], zoom: 17, duration: 600 });
-          setResults(null); setQ('');
+          setResults(null); setQ(''); setMapsErr('');
         } else {
           setResults([]);
         }
@@ -183,7 +186,7 @@ export default function MapPicker({
         {(searching || results) && (
           <ul className="map-results">
             {searching && !results?.length && <li className="muted">جارٍ البحث...</li>}
-            {results && results.length === 0 && !searching && <li className="muted">لا نتائج. جرّب كلمة أقصر أو حرّك الخريطة وحدد المكان بنفسك.</li>}
+            {results && results.length === 0 && !searching && <li className="muted">{mapsErr || 'لا نتائج. جرّب كلمة أقصر أو حرّك الخريطة وحدد المكان بنفسك.'}</li>}
             {results?.map((r, i) => (
               <li key={i}><button type="button" onClick={() => go(r)}><strong>{r.short}</strong><span className="small muted">{r.label}</span></button></li>
             ))}

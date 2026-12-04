@@ -1,3 +1,4 @@
+import { MapsLinkError, resolveMapsLink } from './maps-link';
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IsIn, IsOptional, IsString, IsUUID, Length, MaxLength } from 'class-validator';
 import { AuditService } from '../common/audit.service';
@@ -26,16 +27,6 @@ export class SupportMessageDto {
 }
 
 /** نقاط مشتركة لكل مستخدم مسجل: محفظتي، رسائلي، رقم الدعم */
-const MAPS_HOSTS = /^(www\.)?(google\.[a-z.]+|goo\.gl|maps\.app\.goo\.gl|g\.co)$/i;
-function coordsFromMapsUrl(u: string): { lat: number; lng: number } | null {
-  let t = u;
-  try { t = decodeURIComponent(u); } catch { /* نتركه كما هو */ }
-  const m = t.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/) || t.match(/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/)
-    || t.match(/[?&](?:q|ll|query|destination|center)=(-?\d{1,2}\.\d+)[, ](-?\d{1,3}\.\d+)/);
-  if (!m) return null;
-  const lat = parseFloat(m[1]); const lng = parseFloat(m[2]);
-  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
-}
 
 @Controller('me')
 @UseGuards(JwtAuthGuard)
@@ -85,21 +76,27 @@ export class MeController {
     return this.wallet.statement(me.id, 50, cursor);
   }
 
-  /** يحوّل رابط Google Maps (حتى المختصر) إلى إحداثيات. يتبع التحويلات لمواقع جوجل فقط */
+  /** يحوّل رابط Google Maps (مختصر/طويل/مشاركة جوال/Place ID) إلى إحداثيات واسم. يتصل بنطاقات جوجل فقط عبر https */
   @Get('resolve-map')
   async resolveMap(@Query('url') raw?: string) {
-    let url: URL;
-    try { url = new URL(String(raw ?? '').trim()); } catch { throw new BadRequestException('الرابط غير صالح'); }
-    for (let i = 0; i < 6; i++) {
-      if (url.protocol !== 'https:' || !MAPS_HOSTS.test(url.hostname)) throw new BadRequestException('ضع رابطاً من Google Maps');
-      const hit = coordsFromMapsUrl(url.toString());
-      if (hit) return hit;
-      const r = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(6000), headers: { 'user-agent': 'Mozilla/5.0' } }).catch(() => null);
-      const loc = r?.headers.get('location');
-      if (!loc) break;
-      try { url = new URL(loc, url); } catch { break; }
+    try {
+      return await resolveMapsLink(String(raw ?? '').slice(0, 2000), async (u) => {
+        const r = await fetch(u, {
+          redirect: 'manual', signal: AbortSignal.timeout(6000),
+          headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'accept-language': 'ar,en;q=0.8' },
+        });
+        let body: string | undefined;
+        if (r.status === 200 && r.body) {
+          const reader = r.body.getReader(); const dec = new TextDecoder(); let acc = ''; // نقرأ أول 600KB فقط
+          while (acc.length < 600_000) { const { done, value } = await reader.read(); if (done) break; acc += dec.decode(value, { stream: true }); }
+          void reader.cancel().catch(() => undefined);
+          body = acc;
+        }
+        return { status: r.status, location: r.headers.get('location'), body };
+      });
+    } catch (e) {
+      throw new BadRequestException(e instanceof MapsLinkError ? e.message : 'تعذّر قراءة الرابط، حاول لاحقاً');
     }
-    throw new BadRequestException('ما قدرنا نستخرج الموقع من الرابط. انسخ الإحداثيات بدلاً منه');
   }
 
   @Get('support')

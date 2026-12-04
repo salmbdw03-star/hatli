@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { ReactNode } from 'react';
 import { useAuth } from '@/lib/auth';
 import { ContactSupport } from './ContactSupport';
+import { InstallBar } from './InstallBar';
 import { Wordmark } from './Wordmark';
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -19,6 +20,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <>
       {user?.guest && <div className="banner-demo">نسخة تجريبية، البيانات وهمية ولا تؤثر على النظام</div>}
       <header className="topbar">
+        <InstallBar />
         <div className="inner">
           <div className="row" style={{ gap: 10 }}>
             <Wordmark />
