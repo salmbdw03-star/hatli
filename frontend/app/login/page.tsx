@@ -46,7 +46,7 @@ export default function LoginPage() {
 
   return (
     <>
-      <InstallBar />
+      <div className="top-safe"><InstallBar /></div>
     <main className="page login">
       <div className="login-bg" aria-hidden="true">
         <span className="orb a" />
