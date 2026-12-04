@@ -109,8 +109,8 @@ function OList({ all, stop }: { all: DriverActiveTrip[]; stop: Stop }) {
           <div key={t.id} className={`orow ${stop.trips.some((x) => x.id === t.id) ? 'now' : ''} ${picked && stop.kind === 'pickup' ? 'done' : ''}`}>
             <span className="ol">{t.label}</span>
             <div className="ot">
-              <span>من: {t.pickup.text || 'الاستلام'}</span>
-              <span>إلى: {t.drop.text || 'التسليم'}</span>
+              <span>📍 من {t.pickup.text || 'الاستلام'}</span>
+              <span>📍 إلى {t.drop.text || 'التسليم'}</span>
             </div>
             <span className="os">{picked ? 'تم الاستلام ✓' : 'بانتظار الاستلام'}</span>
           </div>

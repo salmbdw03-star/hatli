@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useInstall } from '@/lib/pwa';
 import { Sheet } from './ui';
 
@@ -72,10 +73,14 @@ export function InstallBar() {
           <button type="button" className="btn primary sm" onClick={click}>تثبيت هاتلي</button>
         </div>
       </div>
-      <Sheet open={open} onClose={() => setOpen(false)} title="تثبيت هاتلي">
-        {help}
-        <button className="btn ghost" onClick={() => setOpen(false)}>إغلاق</button>
-      </Sheet>
+      {/* خارج الرأس: الرأس فيه backdrop-filter فيكسر position:fixed ويقص النافذة */}
+      {createPortal(
+        <Sheet open={open} onClose={() => setOpen(false)} title="تثبيت هاتلي">
+          {help}
+          <button className="btn ghost" onClick={() => setOpen(false)}>إغلاق</button>
+        </Sheet>,
+        document.body,
+      )}
     </>
   );
 }

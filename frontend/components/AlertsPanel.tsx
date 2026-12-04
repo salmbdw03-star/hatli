@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { localPhone } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { AlertTrip } from '@/lib/types';
-import { Price } from './trip';
+import { Legs, Price } from './trip';
 import { ConfirmSheet } from './ui';
 
 /** مشاوير لم يقبلها أحد: الأدمن يعيّن مندوباً يدوياً أو يلغي ويُرجع المبلغ */
@@ -30,7 +30,7 @@ export function AlertsPanel() {
       {data.map((t) => (
         <div key={t.id} className="card stack">
           <div className="row between"><strong>{t.company}</strong><Price value={t.price} /></div>
-          <div className="small muted">{t.pickupText || 'استلام'} ← {t.dropText || 'تسليم'}</div>
+          <div className="small muted"><Legs from={t.pickupText} to={t.dropText} /></div>
           <a className="small" href={`tel:${t.companyPhone}`}>اتصال بالشركة · <span className="ltr-text">{localPhone(t.companyPhone)}</span></a>
           {t.drivers.length === 0 && <div className="small muted">لا يوجد مندوب متاح الآن.</div>}
           {t.drivers.map((d) => (

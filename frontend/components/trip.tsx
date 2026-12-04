@@ -8,13 +8,31 @@ export function StatusPill({ status }: { status: TripStatus }) {
   return <span className={`pill s-${status.toLowerCase()}`}>{TRIP_LABEL[status]}</span>;
 }
 
-/** مسار: نقطة الاستلام ثم التسليم */
+/** تفاصيل الطلب: الاستلام ثم التسليم بالأسماء التي اختارها الزبون فعلاً (من بيانات المشوار، لا أسماء ثابتة) */
 export function Route({ pickup, drop }: { pickup: Point; drop: Point }) {
   return (
-    <div className="route">
-      <div className="stop"><i className="pin a" /><span>{pickup.text || 'نقطة الاستلام'}</span></div>
-      <div className="stop"><i className="pin b" /><span>{drop.text || 'نقطة التسليم'}</span></div>
+    <div className="route-card">
+      <div className="rc-title">📦 تفاصيل الطلب</div>
+      <div className="rc-stop">
+        <span className="rc-ico" aria-hidden="true">📍</span>
+        <div><small>الاستلام</small><strong>{pickup.text || 'نقطة الاستلام'}</strong></div>
+      </div>
+      <div className="rc-arrow" aria-hidden="true">⬇️</div>
+      <div className="rc-stop">
+        <span className="rc-ico" aria-hidden="true">🏁</span>
+        <div><small>التسليم</small><strong>{drop.text || 'نقطة التسليم'}</strong></div>
+      </div>
     </div>
+  );
+}
+
+/** سطران مختصران للقوائم: 📍 من ... / 📍 إلى ... */
+export function Legs({ from, to }: { from?: string | null; to?: string | null }) {
+  return (
+    <span className="legs">
+      <span>📍 من {from || 'الاستلام'}</span>
+      <span>📍 إلى {to || 'التسليم'}</span>
+    </span>
   );
 }
 

@@ -4,7 +4,7 @@ import { use, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CompanyPage } from '@/components/CompanyPage';
 import { SearchCountdown } from '@/components/SearchCountdown';
-import { Price, Progress, Route, StatusPill, Stars } from '@/components/trip';
+import { Legs, Price, Progress, Route, StatusPill, Stars } from '@/components/trip';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
 import { Avatar, ConfirmSheet, Sheet } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -108,7 +108,7 @@ function TripBlock({ t, onChange, allowFull, shared = false, label }: { t: TripV
               {t.driver && <a className="btn primary" style={{ flex: 1 }} href={`tel:${t.driver.phone}`}>اتصال بالمندوب</a>}
               <button type="button" className="btn ghost" style={{ flex: 1 }} onClick={() => setProbOpen(true)}>إبلاغ عن مشكلة</button>
             </div>
-            <div className="row between small muted"><span>{t.pickup.text || 'الاستلام'} ← {t.drop.text || 'التسليم'}</span><Price value={t.price} /></div>
+            <div className="row between small muted"><Legs from={t.pickup.text} to={t.drop.text} /><Price value={t.price} /></div>
           </div>
         </div>,
         document.body,

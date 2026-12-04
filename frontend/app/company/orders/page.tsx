@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { CompanyPage } from '@/components/CompanyPage';
-import { Price, StatusPill } from '@/components/trip';
+import { Legs, Price, StatusPill } from '@/components/trip';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
@@ -39,7 +39,7 @@ function Content() {
             </div>
             {o.trips.map((t, i) => (
               <div key={i} className="row between small">
-                <span className="muted">{t.pickupText || 'استلام'} ← {t.dropText || 'تسليم'}</span>
+                <span className="muted"><Legs from={t.pickupText} to={t.dropText} /></span>
                 <StatusPill status={t.status} />
               </div>
             ))}

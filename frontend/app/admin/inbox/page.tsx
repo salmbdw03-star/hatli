@@ -6,6 +6,7 @@ import { AdminPage } from '@/components/AdminPage';
 import { api } from '@/lib/api';
 import { formatDateTime, localPhone } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
+import { Legs } from '@/components/trip';
 
 interface Party { name: string; phone: string }
 interface Item {
@@ -67,7 +68,7 @@ export default function InboxPage() {
             <Contact p={it.from} label={ROLE[it.from.role]} />
             {it.trip && (
               <div className="note stack" style={{ gap: 6 }}>
-                <span className="small">{it.trip.pickupText || 'الاستلام'} ← {it.trip.dropText || 'التسليم'}</span>
+                <span className="small"><Legs from={it.trip.pickupText} to={it.trip.dropText} /></span>
                 {other && <Contact p={other.p} label={other.l} />}
                 <Link className="small" href="/admin/orders">فتح الطلبات</Link>
               </div>
@@ -76,7 +77,6 @@ export default function InboxPage() {
               {tab === 'open' ? 'تم الحل ✓' : 'إعادة فتح'}
             </button>
           </section>
-          
         );
       })}
     </AdminPage>

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { AdminPage } from '@/components/AdminPage';
 import { AlertsPanel } from '@/components/AlertsPanel';
-import { Price, StatusPill } from '@/components/trip';
+import { Legs, Price, StatusPill } from '@/components/trip';
 import { Sheet } from '@/components/ui';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
@@ -40,7 +40,7 @@ export default function AdminOrdersPage() {
             {o.trips.map((t) => (
               <div key={t.id} className="stack">
                 <div className="row between small">
-                  <span className="muted">{t.pickupText || 'استلام'} ← {t.dropText || 'تسليم'}{t.driver ? ` · ${t.driver}` : ''}</span>
+                  <span className="muted"><Legs from={t.pickupText} to={t.dropText} />{t.driver ? <span>👤 {t.driver}</span> : null}</span>
                   <StatusPill status={t.status} />
                 </div>
                 {(t.status === 'HEADING_TO_PICKUP' || t.status === 'PENDING') && (

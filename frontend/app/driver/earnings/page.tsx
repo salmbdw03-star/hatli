@@ -1,7 +1,7 @@
 'use client';
 
 import { DriverPage } from '@/components/DriverPage';
-import { Stars } from '@/components/trip';
+import { Legs, Stars } from '@/components/trip';
 import { WalletView } from '@/components/WalletView';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
@@ -50,7 +50,7 @@ function Content() {
             <li key={h.id}>
               <div>
                 <div>{h.company}</div>
-                <div className="small muted">{h.pickupText || 'استلام'} ← {h.dropText || 'تسليم'}</div>
+                <div className="small muted"><Legs from={h.pickupText} to={h.dropText} /></div>
                 <div className="small muted">{formatDateTime(h.deliveredAt)} {h.stars ? <Stars value={h.stars} /> : null}</div>
               </div>
               <span className="amount plus">+{formatMoney(h.net)}</span>

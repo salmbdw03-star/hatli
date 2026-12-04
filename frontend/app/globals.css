@@ -726,3 +726,15 @@ a.trip-card:hover { border-color: var(--accent); transform: translateY(-1px); }
 .install-bar .btn.sm { height: 36px; padding: 0 14px; font-size: 14px; flex: none; white-space: nowrap; }
 @media (min-width: 900px) { .install-bar .inner { max-width: 1400px; padding: 8px 32px; } }
 .land-nav .install-bar { margin-top: -12px; margin-bottom: 12px; }
+
+/* ----- عرض الاستلام والتسليم ----- */
+.route-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.rc-title { font-weight: 700; font-size: 14px; color: var(--muted); }
+.rc-stop { display: flex; align-items: center; gap: 12px; }
+.rc-stop > div { display: flex; flex-direction: column; min-width: 0; }
+.rc-stop small { color: var(--muted); font-size: 12px; line-height: 1.3; }
+.rc-stop strong { font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.rc-ico { font-size: 20px; flex: none; }
+.rc-arrow { padding-inline-start: 4px; font-size: 14px; line-height: 1; opacity: 0.8; }
+.legs { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.legs > span { overflow-wrap: anywhere; }
