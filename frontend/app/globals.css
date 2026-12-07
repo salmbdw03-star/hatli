@@ -750,3 +750,85 @@ a.trip-card:hover { border-color: var(--accent); transform: translateY(-1px); }
 .gbox { top: calc(8px + env(safe-area-inset-top)); }
 .trip-full .route-chip, .trip-full .map-layer { top: calc(64px + env(safe-area-inset-top)); }
 .sheet { max-height: calc(92dvh - env(safe-area-inset-top)); overflow-y: auto; }
+
+/* ===== اختيار من يدفع قيمة التوصيل ===== */
+.pay-cards { display: grid; gap: 12px; }
+.pay-card {
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "ic tx check" "ic price price";
+  gap: 4px 12px; align-items: center; text-align: right; width: 100%; min-height: 88px; padding: 14px;
+  background: var(--surface-2); color: var(--text); border: 2px solid var(--line); border-radius: var(--radius); cursor: pointer;
+  font: inherit; -webkit-tap-highlight-color: transparent; transition: border-color .15s, background .15s;
+}
+.pay-card.on { border-color: var(--accent); background: var(--accent-soft); }
+.pay-ic { grid-area: ic; font-size: 30px; line-height: 1; }
+.pay-tx { grid-area: tx; display: grid; gap: 2px; }
+.pay-tx strong { font-size: 16px; }
+.pay-tx small { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.pay-price { grid-area: price; color: var(--accent); font-weight: 700; font-size: 15px; }
+.pay-check {
+  grid-area: check; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line);
+  display: grid; place-items: center; font-weight: 800; color: var(--accent-ink);
+}
+.pay-card.on .pay-check { background: var(--accent); border-color: var(--accent); }
+.pay-recipient { border-top: 1px dashed var(--line); padding-top: 12px; }
+.alert.info { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
+.collect-box { display: grid; gap: 8px; padding: 12px; border: 1.5px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius-sm); }
+.collect-box strong { font-size: 15px; line-height: 1.5; }
+
+/* ===== مراحل مشوار المندوب + زر ثابت لا يضيع تحت المحتوى ===== */
+.stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; list-style: none; margin: 0; padding: 0; }
+.stepper li { display: grid; justify-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.stepper li i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; font-weight: 700; font-size: 13px; }
+.stepper li.done i { background: var(--ok); border-color: var(--ok); color: #0b1f17; }
+.stepper li.now { color: var(--text); font-weight: 700; }
+.stepper li.now i { border-color: var(--accent); color: var(--accent); }
+.sticky-act { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom)); margin: 0 -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); z-index: 2; }
+
+/* ===== مراجعة UI/UX الشاملة: طبقة توحيد (ألوان، مسافات، تفاعل) ===== */
+:root { --space: 12px; --shadow: 0 6px 20px rgba(0, 0, 0, 0.28); --ring: 0 0 0 3px rgba(242, 184, 102, 0.45); }
+
+/* تفاعل واضح للوحة المفاتيح واللمس */
+:where(a, button, input, select, textarea, summary, [role="radio"]):focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--radius-sm); }
+:where(button, a, summary) { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* iOS يكبّر الصفحة لو الخط أقل من 16 داخل الحقول */
+.input, select.input, textarea.input { font-size: max(16px, 1rem); }
+
+/* الأزرار: هدف لمس لا يقل عن 44px، ومسافة موحدة بين أزرار الصف */
+.btn { min-height: 44px; }
+.row { gap: 10px; }
+.card.stack, .stack { gap: var(--space); }
+
+/* العناوين والنصوص المساعدة بتدرج واحد */
+.section-title { font-size: 16px; font-weight: 700; letter-spacing: 0; }
+.small { font-size: 13px; line-height: 1.6; }
+.muted { color: var(--muted); }
+.big-number { font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* حالات: نجاح / معلومة / خطأ */
+.alert.ok { background: rgba(95, 208, 166, 0.12); border-color: var(--ok); color: var(--text); }
+.empty { border: 1px dashed var(--line); border-radius: var(--radius); padding: 28px 12px; background: transparent; }
+
+/* هيكل التحميل */
+.skeleton-list { display: grid; gap: 10px; }
+.skeleton-list i { display: block; height: 68px; border-radius: var(--radius); background: linear-gradient(90deg, var(--surface) 25%, var(--surface-2) 50%, var(--surface) 75%); background-size: 200% 100%; animation: skel 1.3s ease-in-out infinite; }
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* قوائم السجل (محفظة، عهدة، تقارير): صفوف موحدة وأرقام تتماشى */
+.ledger { list-style: none; margin: 0; padding: 0; display: grid; }
+.ledger li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ledger li:last-child { border-bottom: 0; }
+.ledger .amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger .amount.plus { color: var(--ok); }
+
+/* بطاقات قابلة للضغط في الأدمن (زر داخل قائمة) */
+button.item { width: 100%; text-align: right; font: inherit; color: inherit; cursor: pointer; }
+button.item:hover { border-color: var(--accent); background: var(--surface-2); }
+
+/* نافذة الإجراءات: لا تغطيها لوحة المفاتيح ولا الشريط السفلي */
+.sheet { overscroll-behavior: contain; }
+
+/* أجهزة صغيرة جداً */
+@media (max-width: 360px) { .tile .count { font-size: 24px; } .pay-tx strong { font-size: 15px; } }
+
+@media (prefers-reduced-motion: reduce) { .skeleton-list i { animation: none; } }

@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui';
 import { useState } from 'react';
 import { AdminPage } from '@/components/AdminPage';
 import { SendMessageSheet } from '@/components/SendMessageSheet';
@@ -27,7 +28,7 @@ export default function AdminMessagesPage() {
       </div>
 
       {error && <div className="alert">{error}</div>}
-      {loading && <div className="empty">جارٍ التحميل...</div>}
+      {loading && <Skeleton />}
       {data && data.length === 0 && <div className="empty">لم ترسل أي رسالة بعد</div>}
       <div className="list">
         {data?.map((m) => (

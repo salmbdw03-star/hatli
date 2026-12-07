@@ -119,6 +119,9 @@ function TripBlock({ t, onChange, allowFull, shared = false, label }: { t: TripV
         <Price value={t.price} />
       </div>
       <Route pickup={t.pickup} drop={t.drop} />
+      {(t.payer === 'RECIPIENT' || t.sponsored) && (
+        <div className="small">{t.sponsored ? '🎁 التوصيل على حساب هاتلي' : <>🤝 التوصيل على حساب الطرف الثاني{t.recipientPhone ? <> · <span dir="ltr" className="num">{t.recipientPhone}</span></> : null}</>}</div>
+      )}
       <Progress status={t.status} />
 
       {!shared && (t.status === 'PENDING' || (activeNow && !showFull)) && (

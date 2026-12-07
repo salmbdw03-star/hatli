@@ -92,6 +92,10 @@ function AdminContent() {
             <span className="label">الخريطة الحية</span>
             <span className="small muted">أين المناديب الآن</span>
           </Link>
+          <Link href="/admin/custody" className="tile">
+            <span className="label">العهدة والتقارير</span>
+            <span className="small muted">عهدة المناديب وتوصيل هاتلي</span>
+          </Link>
           <Link href="/admin/inbox" className="tile">
             <span className="label">البلاغات والرسائل</span>
             <span className="count">{unread || '0'}</span>

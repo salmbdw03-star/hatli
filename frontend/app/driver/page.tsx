@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DriverPage } from '@/components/DriverPage';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
-import { InstallCard, PushNudge } from '@/components/PwaCards';
+import { InstallCard } from '@/components/PwaCards';
 import { Route } from '@/components/trip';
 import { Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -22,6 +22,7 @@ import { nextStop, Stop } from '@/lib/stops';
 function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTrip[]; onDone: () => void }) {
   const [left, setLeft] = useState(o.secondsLeft);
   const act = useAction();
+  const [gone, setGone] = useState(false);
 
   useEffect(() => {
     setLeft(o.secondsLeft);
@@ -29,8 +30,9 @@ function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTri
     return () => clearInterval(t);
   }, [o.id, o.secondsLeft]);
 
-  const accept = async () => { if (await act.run(() => api(`/driver/trips/${o.id}/accept`, { method: 'POST' }))) onDone(); };
-  const decline = async () => { await act.run(() => api(`/driver/trips/${o.id}/decline`, { method: 'POST' })); onDone(); };
+  const accept = async () => { if (await act.run(() => api(`/driver/trips/${o.id}/accept`, { method: 'POST' }))) { setGone(true); onDone(); } };
+  const decline = async () => { await act.run(() => api(`/driver/trips/${o.id}/decline`, { method: 'POST' })); setGone(true); onDone(); };
+  if (gone) return null;
 
   return (
     <div className="sheet-backdrop offer-backdrop">
@@ -54,6 +56,7 @@ function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTri
             <Route pickup={o.pickup} drop={o.drop} />
             {o.notes && <div className="note"><b>وصف الطلب:</b> {o.notes}</div>}
           </>}
+        {group.some((t) => t.collect) && <div className="note">💵 توصيل على حساب المستلم: تستلم قيمة التوصيل نقداً منه عند التسليم ({formatMoney(group.reduce((a, t) => a + Number(t.collect ?? 0), 0))}).</div>}
         <div className="small muted">
           {group.length === 1 && o.distanceKm && <>المشوار {o.distanceKm} كم</>}
           {group.length === 1 && o.minutes ? <> · حوالي {o.minutes} دقيقة</> : null}
@@ -135,9 +138,12 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
   const net = stop.trips.reduce((x, t) => x + Number(t.net), 0).toFixed(3);
   const notes = stop.trips.filter((t) => t.notes);
   const notesView = notes.map((t) => <div key={t.id} className="note"><b>وصف الطلب{multi ? ` ${t.label}` : ''}:</b> {t.notes}</div>);
+  const collectTrips = stop.trips.filter((t) => t.collect);
+  const collectTotal = collectTrips.reduce((x, t) => x + Number(t.collect), 0);
   const stageText = (toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم') + (multi ? ` · ${labels}` : '');
   const btnText = toPickup
     ? (stop.trips.length > 1 ? `وصلت واستلمت الكل (${labels})` : multi ? `وصلت واستلمت ${labels}` : 'وصلت واستلمت الطلب')
+    : collectTotal > 0 ? `تأكيد التسليم واستلام قيمة التوصيل (${formatMoney(collectTotal)})`
     : (stop.trips.length > 1 ? `تم تسليم الكل (${labels})` : multi ? `تم تسليم ${labels}` : 'تم التسليم');
 
   const confirm = async () => {
@@ -185,15 +191,31 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
         </div>
 
         <div className="trip-sheet stack" ref={sheet}>
+          <ol className="stepper" aria-label="مراحل المشوار">
+            {['قبول الطلب', 'استلام', 'توصيل', 'تسليم'].map((n, i) => {
+              const cur = toPickup ? 1 : 2;
+              return <li key={n} className={i < cur ? 'done' : i === cur ? 'now' : ''}><i>{i < cur ? '✓' : i + 1}</i><span>{n}</span></li>;
+            })}
+          </ol>
           {!me && <EnableLocation onGranted={onLocation} />}
           <OList all={all} stop={stop} />
+          {collectTrips.length > 0 && (
+            <div className="collect-box">
+              <strong>💵 على حساب المستلم: اقبض {formatMoney(collectTotal)} نقداً عند التسليم</strong>
+              {collectTrips.map((t) => t.recipientPhone && (
+                <a key={t.id} className="btn ghost" href={`tel:${t.recipientPhone}`}>
+                  اتصال بالمستلم{t.recipientName ? ` (${t.recipientName})` : ''} · <span dir="ltr" className="num">{t.recipientPhone}</span>
+                </a>
+              ))}
+            </div>
+          )}
           <div className="row">
             <a className="btn ghost" style={{ flex: 1 }} href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
             <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
           </div>
           {act.error && <div className="alert">{act.error}</div>}
           {near
-            ? confirmBtn
+            ? <div className="sticky-act">{confirmBtn}</div>
             : <p className="small muted" style={{ textAlign: 'center' }}>يظهر زر التأكيد تلقائياً عند اقترابك من النقطة (داخل {radius} م، تبقى {Math.round(dist as number)} م)</p>}
           <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
         </div>
@@ -279,7 +301,6 @@ function Content() {
 
       <InstallCard dismissible />
 
-      <PushNudge />
 
       {data && stop && <ActiveTrip key={stop.kind} stop={stop} all={allActive} onDone={reload} me={me} onLocation={onLocation} loc={{ shareOn: !!data.isAvailable, error: sharing.sendError || sharing.error, sentAt: sharing.sentAt }} radius={data.confirmRadiusM ?? 100} />}
 

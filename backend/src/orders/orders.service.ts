@@ -63,7 +63,14 @@ export class OrdersService {
 
   // ---------- إنشاء الطلب ----------
 
-  async create(companyId: string, trips: TripInputDto[]) {
+  async create(companyId: string, trips: TripInputDto[], payer: 'SENDER' | 'RECIPIENT' = 'SENDER') {
+    if (payer === 'RECIPIENT') {
+      for (const t of trips) {
+        if (!/^[0-9+\s-]{8,20}$/.test((t.recipientPhone ?? '').trim())) {
+          throw new BadRequestException('اكتب رقم هاتف الشخص اللي بيستلم الطلب (مطلوب عند الدفع على الطرف الثاني)');
+        }
+      }
+    }
     const priced = [];
     let total = D(0);
     for (const t of trips) {
@@ -71,7 +78,11 @@ export class OrdersService {
       total = total.plus(p.price);
       priced.push({ t, p });
     }
-    const commission = D(await this.settings.get('COMMISSION'));
+    // العمولة تُثبَّت على المشوار وقت الإنشاء. إيقافها لا يمس إلا الطلبات الجديدة
+    const commissionOn = (await this.settings.get('COMMISSION_ENABLED')) !== false;
+    const commission = commissionOn ? D(await this.settings.get('COMMISSION')) : D(0);
+    // المحجوز من محفظة المنشئ: فقط المشاوير التي عليه. مشاوير الطرف الثاني لا تُخصم منه
+    const reserveTotal = payer === 'SENDER' ? total : D(0);
 
     // مشاوير نفس الاستلام أو نفس التسليم (داخل 100 متر) تأخذ معرّف مجموعة واحداً ليستلمها مندوب واحد
     const roots = clusterTrips(trips);
@@ -94,6 +105,7 @@ export class OrdersService {
               pickupLat: t.pickup.lat, pickupLng: t.pickup.lng, pickupText: t.pickup.text?.trim() || null,
               dropLat: t.drop.lat, dropLng: t.drop.lng, dropText: t.drop.text?.trim() || null,
               notes: t.notes?.trim() || null,
+              payer, recipientName: t.recipientName?.trim() || null, recipientPhone: t.recipientPhone?.trim() || null,
               distanceKm: p.km, price: p.price, commission: Prisma.Decimal.min(commission, p.price),
               estimatedMinutes: p.minutes,
             })),
@@ -102,17 +114,19 @@ export class OrdersService {
         include: { trips: true },
       });
 
-      // حجز المبلغ كاملاً (يرفض العملية إن لم يكف الرصيد)
-      try {
-        await this.wallet.applyEntry(tx, companyId, total.neg(), 'RESERVE',
-          `حجز أجرة ${priced.length > 1 ? `${priced.length} مشاوير` : 'مشوار'}`, { orderId: order.id });
-      } catch (e: any) {
-        if (e?.response?.message === 'الرصيد غير كافٍ') {
-          throw new BadRequestException(`رصيدك لا يكفي. المطلوب ${total.toString()} د.ل، تواصل مع الإدارة لشحن المحفظة.`);
+      // حجز المبلغ (يرفض العملية إن لم يكف الرصيد). في «حساب الطرف الثاني» لا حجز ولا خصم
+      if (reserveTotal.gt(0)) {
+        try {
+          await this.wallet.applyEntry(tx, companyId, reserveTotal.neg(), 'RESERVE',
+            `حجز أجرة ${priced.length > 1 ? `${priced.length} مشاوير` : 'مشوار'}`, { orderId: order.id });
+        } catch (e: any) {
+          if (e?.response?.message === 'الرصيد غير كافٍ') {
+            throw new BadRequestException(`رصيدك لا يكفي. المطلوب ${reserveTotal.toString()} د.ل، تواصل مع الإدارة لشحن المحفظة.`);
+          }
+          throw e;
         }
-        throw e;
+        await tx.wallet.update({ where: { userId: companyId }, data: { reserved: { increment: reserveTotal } } });
       }
-      await tx.wallet.update({ where: { userId: companyId }, data: { reserved: { increment: total } } });
 
       // المشاوير المعتادة: نسجل كل مسار وعدد استخدامه
       for (const { t } of priced) {
@@ -157,11 +171,33 @@ export class OrdersService {
         where: { id: tripId },
         data: { status: 'CANCELLED', cancelReason: reason, offeredToId: null, offerExpiresAt: null },
       });
-      await this.wallet.applyEntry(tx, trip.order.companyId, trip.price, 'RELEASE', `إرجاع أجرة مشوار (${reason})`, { orderId: trip.orderId, tripId });
-      await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+      // المحجوز فقط يُرجع: مشاوير الطرف الثاني أو التي تحملتها هاتلي لا حجز لها
+      if (trip.payer === 'SENDER' && !trip.sponsored) {
+        await this.wallet.applyEntry(tx, trip.order.companyId, trip.price, 'RELEASE', `إرجاع أجرة مشوار (${reason})`, { orderId: trip.orderId, tripId });
+        await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+      }
       await this.refreshOrderStatus(tx, trip.orderId);
       if (actorId) await this.audit.log(actorId, 'TRIP_CANCEL', { type: 'Trip', id: tripId }, { reason }, tx);
       if (reason !== 'ألغته الشركة') void this.notifyCompany(tripId, 'تم إلغاء المشوار', `${reason}. أُرجعت الأجرة إلى محفظتك.`);
+      return { ok: true };
+    });
+  }
+
+  /** تحمّل هاتلي أجرة مشوار معيّن: لا يُحمَّل العميل شيئاً، والمندوب يأخذ الأجرة كاملة بلا عمولة */
+  async sponsorTrip(tripId: string, adminId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Trip" WHERE "id" = ${tripId} FOR UPDATE`;
+      if (rows.length === 0) throw new NotFoundException('المشوار غير موجود');
+      const trip = await tx.trip.findUnique({ where: { id: tripId }, include: { order: true } });
+      if (TERMINAL.includes(trip.status)) throw new BadRequestException('لا يمكن تعديل مشوار منتهٍ');
+      if (trip.sponsored) throw new BadRequestException('هذا المشوار على حساب هاتلي مسبقاً');
+      if (trip.payer === 'SENDER') {
+        await this.wallet.applyEntry(tx, trip.order.companyId, trip.price, 'RELEASE', 'التوصيل على حساب هاتلي: إرجاع المبلغ المحجوز', { orderId: trip.orderId, tripId, createdById: adminId });
+        await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+      }
+      await tx.trip.update({ where: { id: tripId }, data: { sponsored: true, sponsoredAt: new Date(), sponsoredById: adminId, commission: 0 } });
+      await this.audit.log(adminId, 'TRIP_SPONSOR', { type: 'Trip', id: tripId }, { price: trip.price.toString(), payer: trip.payer }, tx);
+      void this.notifyCompany(tripId, 'التوصيل على حساب هاتلي', 'تحملت هاتلي أجرة هذا المشوار.');
       return { ok: true };
     });
   }
@@ -263,10 +299,18 @@ export class OrdersService {
         }
         const trip = await tx.trip.findUnique({ where: { id }, include: { order: true } });
         const net = trip.price.minus(trip.commission);
-        await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
-        await this.wallet.applyEntry(tx, driverId, net, 'DRIVER_EARNING', 'أرباح مشوار', { orderId: trip.orderId, tripId: id });
+        const reservedFromSender = trip.payer === 'SENDER' && !trip.sponsored;
+        if (reservedFromSender) {
+          await tx.wallet.update({ where: { userId: trip.order.companyId }, data: { reserved: { decrement: trip.price } } });
+        }
+        await this.wallet.applyEntry(tx, driverId, net, 'DRIVER_EARNING', trip.sponsored ? 'أرباح مشوار (على حساب هاتلي)' : 'أرباح مشوار', { orderId: trip.orderId, tripId: id });
         if (trip.commission.gt(0) && admin) {
           await this.wallet.applyEntry(tx, admin.id, trip.commission, 'COMMISSION', 'عمولة مشوار', { orderId: trip.orderId, tripId: id });
+        }
+        // الطرف الثاني دفع نقداً للمندوب: القيمة كاملة عهدة عليه للشركة (منفصلة تماماً عن أرباحه)
+        if (trip.payer === 'RECIPIENT' && !trip.sponsored) {
+          await tx.trip.update({ where: { id }, data: { cashCollectedAt: new Date() } });
+          await tx.cashCustody.create({ data: { driverId, tripId: id, orderId: trip.orderId, amount: trip.price } });
         }
         await this.refreshOrderStatus(tx, trip.orderId);
         const inOrder = await tx.trip.count({ where: { orderId: trip.orderId } });
@@ -321,6 +365,7 @@ export class OrdersService {
       pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
       drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
       notes: t.notes, distanceKm: t.distanceKm?.toString() ?? null, price: t.price.toString(),
+      payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
       estimatedMinutes: t.estimatedMinutes, cancelReason: t.cancelReason,
       adminAlert: !!t.adminAlertAt && t.status === 'PENDING',
       searchPhase, searchSecondsLeft,

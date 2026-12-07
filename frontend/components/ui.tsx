@@ -94,3 +94,12 @@ export function StatusBadge({ status }: { status: 'ACTIVE' | 'SUSPENDED' }) {
     ? <span className="badge danger">موقوف مؤقتاً</span>
     : <span className="badge ok">نشط</span>;
 }
+
+/** هيكل تحميل بدل النص الجامد: يعطي إحساس السرعة ويمنع قفز الصفحة */
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="skeleton-list" role="status" aria-busy="true" aria-label="جارٍ التحميل">
+      {Array.from({ length: rows }, (_, i) => <i key={i} />)}
+    </div>
+  );
+}

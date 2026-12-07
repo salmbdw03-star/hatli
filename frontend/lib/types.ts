@@ -63,6 +63,7 @@ export interface TripDriver {
 
 export interface TripView {
   id: string; orderId?: string; sequence: number; label?: string; groupId?: string | null; status: TripStatus;
+  payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientName?: string | null; recipientPhone?: string | null;
   pickup: Point; drop: Point; notes: string | null; distanceKm: string | null; price: string;
   estimatedMinutes: number | null; cancelReason: string | null; adminAlert: boolean;
   searchPhase?: 'SEARCH' | 'ADMIN' | null; searchSecondsLeft?: number | null;
@@ -80,7 +81,7 @@ export interface CompanyHome {
 
 export interface OrderRow {
   id: string; status: OrderStatus; total: string; createdAt: string;
-  trips: { status: TripStatus; pickupText: string | null; dropText: string | null; price: string }[];
+  trips: { payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientPhone?: string | null; status: TripStatus; pickupText: string | null; dropText: string | null; price: string }[];
 }
 
 export interface OrderDetail { id: string; status: OrderStatus; total: string; createdAt: string; trips: TripView[] }
@@ -92,10 +93,12 @@ export interface Quote { trips: { km: number; price: string; minutes: number }[]
 export interface DriverActiveTrip {
   id: string; label: string; groupId: string | null; status: TripStatus; notes: string | null; net: string;
   company: { name: string; phone: string }; pickup: Point; drop: Point;
+  payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientName?: string | null; recipientPhone?: string | null; collect?: string | null;
 }
 export interface DriverOfferTrip {
   id: string; label: string; groupId: string | null; notes: string | null; net: string; distanceKm: string | null; minutes: number | null;
   secondsLeft: number; company: string; pickup: Point; drop: Point; toPickupKm: number | null;
+  payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientName?: string | null; recipientPhone?: string | null; collect?: string | null;
 }
 export interface DriverHome {
   name: string; isAvailable: boolean; balance: string; todayTrips: number; confirmRadiusM?: number;
@@ -126,5 +129,5 @@ export interface AlertTrip {
 
 export interface AdminOrderRow {
   id: string; status: OrderStatus; total: string; createdAt: string; company: string;
-  trips: { id: string; status: TripStatus; pickupText: string | null; dropText: string | null; driver: string | null }[];
+  trips: { id: string; status: TripStatus; payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientPhone?: string | null; pickupText: string | null; dropText: string | null; driver: string | null }[];
 }

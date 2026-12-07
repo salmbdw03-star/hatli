@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { AuthUser } from '../common/auth.types';
 import { CurrentUser, Roles } from '../common/decorators';
@@ -29,40 +30,51 @@ export class DriverController {
   /** كل ما تحتاجه شاشة المندوب الرئيسية في طلب واحد */
   @Get('home')
   async home(@CurrentUser() me: AuthUser) {
-    const [profile, wallet, active, offer, todayCount] = await Promise.all([
+    const [profile, wallet, activeAll, offerAll, todayCount] = await Promise.all([
       this.prisma.driverProfile.findUnique({ where: { userId: me.id } }),
       this.prisma.wallet.findUnique({ where: { userId: me.id } }),
-      this.prisma.trip.findFirst({
-        where: { driverId: me.id, status: { in: ACTIVE_TRIP } },
+      this.prisma.trip.findMany({
+        where: { driverId: me.id, status: { in: ACTIVE_TRIP } }, orderBy: { sequence: 'asc' },
         include: { order: { include: { company: { select: { name: true, phone: true } } } } },
       }),
-      this.prisma.trip.findFirst({
-        where: { status: 'PENDING', offeredToId: me.id, offerExpiresAt: { gt: new Date() } },
+      this.prisma.trip.findMany({
+        where: { status: 'PENDING', offeredToId: me.id, offerExpiresAt: { gt: new Date() } }, orderBy: { sequence: 'asc' },
         include: { order: { include: { company: { select: { name: true, phone: true } } } } },
       }),
       this.prisma.trip.count({ where: { driverId: me.id, status: 'DELIVERED', deliveredAt: { gte: startOfDay() } } }),
     ]);
 
     const net = (t: any) => t.price.minus(t.commission).toString();
+    const activeView = (t: any) => ({
+      id: t.id, label: `O${t.sequence}`, groupId: t.groupId, status: t.status, notes: t.notes, net: net(t), company: this.companyView(t),
+      payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
+      collect: t.payer === 'RECIPIENT' && !t.sponsored ? t.price.toString() : null,
+      pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
+      drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
+    });
+    const offerView = (t: any) => ({
+      id: t.id, label: `O${t.sequence}`, groupId: t.groupId, notes: t.notes, net: net(t), distanceKm: t.distanceKm?.toString() ?? null, minutes: t.estimatedMinutes,
+      secondsLeft: Math.max(0, Math.round((t.offerExpiresAt.getTime() - Date.now()) / 1000)),
+      company: t.order.company.name,
+      payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
+      collect: t.payer === 'RECIPIENT' && !t.sponsored ? t.price.toString() : null,
+      pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
+      drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
+      toPickupKm: profile?.lat != null ? Math.round(distanceMeters(profile.lat, profile.lng, t.pickupLat, t.pickupLng) / 100) / 10 : null,
+    });
+    const active = activeAll[0];
+    const offer = offerAll[0];
     return {
       name: me.name,
       isAvailable: profile?.isAvailable ?? false,
       balance: wallet?.balance.toString() ?? '0',
       todayTrips: todayCount,
       confirmRadiusM: Number(await this.settings.get('CONFIRM_RADIUS_M')) || 100,
-      active: active && {
-        id: active.id, status: active.status, notes: active.notes, net: net(active), company: this.companyView(active),
-        pickup: { lat: active.pickupLat, lng: active.pickupLng, text: active.pickupText },
-        drop: { lat: active.dropLat, lng: active.dropLng, text: active.dropText },
-      },
-      offer: offer && {
-        id: offer.id, notes: offer.notes, net: net(offer), distanceKm: offer.distanceKm?.toString() ?? null, minutes: offer.estimatedMinutes,
-        secondsLeft: Math.max(0, Math.round((offer.offerExpiresAt.getTime() - Date.now()) / 1000)),
-        company: offer.order.company.name,
-        pickup: { lat: offer.pickupLat, lng: offer.pickupLng, text: offer.pickupText },
-        drop: { lat: offer.dropLat, lng: offer.dropLng, text: offer.dropText },
-        toPickupKm: profile?.lat != null ? Math.round(distanceMeters(profile.lat, profile.lng, offer.pickupLat, offer.pickupLng) / 100) / 10 : null,
-      },
+      // الحقلان القديمان (active/offer) يبقيان أول مشوار للتوافق، والقوائم الكاملة للمجموعة
+      active: active ? activeView(active) : null,
+      activeTrips: activeAll.map(activeView),
+      offer: offer ? offerView(offer) : null,
+      offerTrips: offerAll.map(offerView),
     };
   }
 
@@ -99,6 +111,18 @@ export class DriverController {
   @Post('trips/:id/deliver')
   deliver(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LocationDto) {
     return this.orders.deliver(me.id, id, dto.lat, dto.lng);
+  }
+
+  /** عهدة المندوب للشركة (منفصلة عن أرباحه) */
+  @Get('custody')
+  async custody(@CurrentUser() me: AuthUser) {
+    const a = await this.prisma.cashCustody.aggregate({ where: { driverId: me.id }, _sum: { amount: true, settledAmount: true } });
+    const items = await this.prisma.cashCustody.findMany({ where: { driverId: me.id }, orderBy: { createdAt: 'desc' }, take: 50, include: { trip: { select: { sequence: true, dropText: true } } } });
+    const sum = new Prisma.Decimal(a._sum.amount ?? 0).minus(a._sum.settledAmount ?? 0);
+    return {
+      remaining: sum.toString(),
+      items: items.map((c) => ({ id: c.id, label: `O${c.trip.sequence}`, to: c.trip.dropText, amount: c.amount.toString(), settled: c.settledAmount.toString(), createdAt: c.createdAt })),
+    };
   }
 
   @Get('history')

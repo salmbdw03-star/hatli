@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui';
 import Link from 'next/link';
 import { useState } from 'react';
 import { AdminPage } from '@/components/AdminPage';
@@ -51,7 +52,7 @@ export default function InboxPage() {
       </div>
       {error && <div className="alert">{error}</div>}
       {act.error && <div className="alert">{act.error}</div>}
-      {loading && !data && <div className="empty">جارٍ التحميل...</div>}
+      {loading && !data && <Skeleton />}
       {data && data.length === 0 && <div className="empty">{tab === 'open' ? 'لا توجد بلاغات أو رسائل جديدة 👌' : 'لا يوجد شي هنا بعد'}</div>}
 
       {data?.map((it) => {

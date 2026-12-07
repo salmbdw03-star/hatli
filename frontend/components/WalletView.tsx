@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from './ui';
 import { useState } from 'react';
 import { useApi } from '@/lib/hooks';
 import { api } from '@/lib/api';
@@ -36,7 +37,7 @@ export function WalletView({ driver = false }: { driver?: boolean }) {
 
       <section className="card stack">
         <span className="section-title">كشف الحساب</span>
-        {loading && <div className="empty">جارٍ التحميل...</div>}
+        {loading && <Skeleton />}
         {data && data.entries.length === 0 && <div className="empty">لا توجد حركات بعد</div>}
         <ul className="ledger">
           {data?.entries.map((e) => {

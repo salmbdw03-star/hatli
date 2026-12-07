@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui';
 import { AdminPage } from '@/components/AdminPage';
 import { formatDateTime } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
@@ -49,7 +50,7 @@ export default function AuditPage() {
     <AdminPage back="/admin/settings" title="سجل العمليات">
       <p className="small muted">كل عملية مهمة تُسجَّل هنا مع من نفّذها ومتى. لا يمكن تعديل السجل أو حذفه.</p>
       {error && <div className="alert">{error}</div>}
-      {loading && <div className="empty">جارٍ التحميل...</div>}
+      {loading && <Skeleton />}
       {data && data.length === 0 && <div className="empty">لا توجد عمليات</div>}
       <ul className="ledger card">
         {data?.map((r) => (

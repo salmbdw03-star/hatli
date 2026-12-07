@@ -12,6 +12,7 @@ const DAYS = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس'
 function Content() {
   const stats = useApi<DriverStats>('/driver/stats', 20000);
   const history = useApi<DriverHistoryRow[]>('/driver/history');
+  const custody = useApi<{ remaining: string; items: { id: string; label: string; to: string | null; amount: string; settled: string; createdAt: string }[] }>('/driver/custody', 20000);
   const s = stats.data;
   const max = Math.max(1, ...(s?.week.map((w) => w.amount) ?? [1]));
 
@@ -59,7 +60,20 @@ function Content() {
         </ul>
       </section>
 
-      <span className="section-title">محفظتي</span>
+      {custody.data && Number(custody.data.remaining) > 0 && (
+        <section className="card stack">
+          <span className="section-title">العهدة المستحقة للشركة</span>
+          <div className="kv"><span className="k">المطلوب تسليمه للشركة</span><strong className="num" style={{ color: 'var(--accent)' }}>{formatMoney(custody.data.remaining)}</strong></div>
+          <p className="small muted">قيمة توصيل استلمتها نقداً من المستلمين. منفصلة تماماً عن أرباحك، وتسلّمها للإدارة.</p>
+          <ul className="ledger">
+            {custody.data.items.filter((c) => Number(c.amount) > Number(c.settled)).map((c) => (
+              <li key={c.id}><div><div>{c.label} · {c.to ?? '—'}</div><div className="small muted">{formatDateTime(c.createdAt)}</div></div><span className="amount">{formatMoney(Number(c.amount) - Number(c.settled))}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <span className="section-title">أرباح المندوب (محفظتي)</span>
       <WalletView driver />
     </>
   );

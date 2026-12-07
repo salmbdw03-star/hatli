@@ -14,11 +14,14 @@ export class TripInputDto {
   @ValidateNested() @Type(() => PointDto) pickup: PointDto;
   @ValidateNested() @Type(() => PointDto) drop: PointDto;
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
+  @IsOptional() @IsString() @MaxLength(80) recipientName?: string;
+  @IsOptional() @IsString() @MaxLength(30) recipientPhone?: string;
 }
 
 export class CreateOrderDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => TripInputDto)
   trips: TripInputDto[];
+  @IsOptional() @IsIn(['SENDER', 'RECIPIENT']) payer?: 'SENDER' | 'RECIPIENT';
 }
 
 export class QuoteDto extends CreateOrderDto {}

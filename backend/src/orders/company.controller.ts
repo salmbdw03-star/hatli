@@ -53,7 +53,7 @@ export class CompanyController {
 
   @Post('orders')
   create(@CurrentUser() me: AuthUser, @Body() dto: CreateOrderDto) {
-    return this.orders.create(me.id, dto.trips);
+    return this.orders.create(me.id, dto.trips, dto.payer ?? 'SENDER');
   }
 
   @Get('orders')

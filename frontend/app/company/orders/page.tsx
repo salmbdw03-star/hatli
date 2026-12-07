@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from '@/components/ui';
 import Link from 'next/link';
 import { useState } from 'react';
 import { CompanyPage } from '@/components/CompanyPage';
@@ -28,7 +29,7 @@ function Content() {
   return (
     <>
       {error && <div className="alert">{error}</div>}
-      {loading && <div className="empty">جارٍ التحميل...</div>}
+      {loading && <Skeleton />}
       {data && data.items.length === 0 && <div className="empty">لا توجد طلبات بعد</div>}
       <div className="list">
         {data?.items.map((o) => (

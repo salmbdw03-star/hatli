@@ -1,5 +1,6 @@
 'use client';
 
+import { Skeleton } from './ui';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
@@ -17,7 +18,7 @@ export function MessagesView() {
   return (
     <>
       {error && <div className="alert">{error}</div>}
-      {loading && <div className="empty">جارٍ التحميل...</div>}
+      {loading && <Skeleton />}
       {data && data.length === 0 && <div className="empty">لا توجد رسائل</div>}
       <div className="list">
         {data?.map((m) => (

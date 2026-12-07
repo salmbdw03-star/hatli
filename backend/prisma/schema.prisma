@@ -29,6 +29,12 @@ enum LedgerType {
   MONTHLY_FEE
   DEBT_SETTLEMENT
   ADJUSTMENT
+  CUSTODY_OFFSET // مقاصة العهدة من أرباح المندوب بقرار الأدمن
+}
+
+enum PayerType {
+  SENDER // على حساب منشئ الطلب (يُخصم من محفظته)
+  RECIPIENT // على حساب الطرف الثاني (يدفع نقداً للمندوب)
 }
 
 enum MessageAudience {
@@ -85,6 +91,8 @@ model User {
   messagesSent     Message[]               @relation("MessageSender")
   inbox            MessageReceipt[]
   pushSubs         PushSubscription[]
+  custodies        CashCustody[]
+  custodySettlements CustodySettlement[] @relation("CustodyDriver")
 
   @@index([role, status])
 }
@@ -175,6 +183,14 @@ model Trip {
   commission       Decimal    @default(2) @db.Decimal(14, 3)
   estimatedMinutes Int?
   notes            String?
+  // ----- من يدفع أجرة التوصيل -----
+  payer            PayerType  @default(SENDER)
+  recipientName    String?
+  recipientPhone   String?
+  sponsored        Boolean    @default(false) // التوصيل على حساب هاتلي (قرار الأدمن)
+  sponsoredAt      DateTime?
+  sponsoredById    String?
+  cashCollectedAt  DateTime?
   // ----- التوزيع -----
   offeredToId      String? // المندوب الذي وصله العرض الآن
   offerExpiresAt   DateTime?
@@ -190,6 +206,7 @@ model Trip {
   order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   driver User?   @relation("DriverTrips", fields: [driverId], references: [id])
   rating Rating?
+  custody CashCustody?
 
   @@index([driverId, status])
   @@index([orderId])
@@ -323,4 +340,35 @@ model PushSubscription {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+// ---------- عهدة المندوب النقدية (قيمة توصيل استلمها نقداً من الطرف الثاني وهي مستحقة للشركة) ----------
+
+model CashCustody {
+  id            String   @id @default(uuid())
+  driverId      String
+  tripId        String   @unique // عهدة واحدة فقط لكل مشوار (تمنع التكرار)
+  orderId       String
+  amount        Decimal  @db.Decimal(14, 3)
+  settledAmount Decimal  @default(0) @db.Decimal(14, 3)
+  createdAt     DateTime @default(now())
+
+  driver User @relation(fields: [driverId], references: [id])
+  trip   Trip @relation(fields: [tripId], references: [id])
+
+  @@index([driverId, createdAt])
+}
+
+model CustodySettlement {
+  id          String   @id @default(uuid())
+  driverId    String
+  amount      Decimal  @db.Decimal(14, 3)
+  method      String // CASH = سلّم نقداً، OFFSET = مقاصة من أرباحه
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  driver User @relation("CustodyDriver", fields: [driverId], references: [id])
+
+  @@index([driverId, createdAt])
 }

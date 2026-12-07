@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { AdminPage } from '@/components/AdminPage';
 import { MapPicker } from '@/components/map/lazy';
-import { Sheet } from '@/components/ui';
+import { Sheet, Skeleton } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAction, useApi } from '@/lib/hooks';
 import { Point } from '@/lib/types';
@@ -39,7 +39,7 @@ export default function AdminPlacesPage() {
 
       {error && <div className="alert">{error}</div>}
       {act.error && <div className="alert">{act.error}</div>}
-      {loading && <div className="empty">جارٍ التحميل...</div>}
+      {loading && <Skeleton />}
       {data && data.length === 0 && <div className="empty">لم تضف أي مكان بعد</div>}
       <div className="list">
         {list.map((p) => (

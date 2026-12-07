@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AdminPage } from '@/components/AdminPage';
 import { AdminAccount } from '@/components/AdminAccount';
-import { Field, Toggle } from '@/components/ui';
+import { Field, Toggle, Skeleton } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 
 interface Tier { upToKm: string; price: string }
 interface Settings {
   MIN_TOPUP: number;
   COMMISSION: number;
+  COMMISSION_ENABLED: boolean;
   MONTHLY_FEE: { enabled: boolean; amount: number; day: number };
   DISPATCH: { acceptSeconds: number; radiusKm: number; totalSeconds: number; adminWindowSeconds: number };
   CONFIRM_RADIUS_M: number;
@@ -60,6 +61,7 @@ export default function SettingsPage() {
 
   const [minTopup, setMinTopup] = useState('');
   const [commission, setCommission] = useState('');
+  const [commOn, setCommOn] = useState(true);
   const [feeOn, setFeeOn] = useState(false);
   const [feeAmount, setFeeAmount] = useState('');
   const [feeDay, setFeeDay] = useState('');
@@ -75,6 +77,7 @@ export default function SettingsPage() {
   const apply = useCallback((s: Settings) => {
     setMinTopup(String(s.MIN_TOPUP));
     setCommission(String(s.COMMISSION));
+    setCommOn(s.COMMISSION_ENABLED !== false);
     setFeeOn(s.MONTHLY_FEE.enabled);
     setFeeAmount(String(s.MONTHLY_FEE.amount));
     setFeeDay(String(s.MONTHLY_FEE.day));
@@ -102,7 +105,7 @@ export default function SettingsPage() {
   return (
     <AdminPage title="الإعدادات">
       {error && <div className="alert">{error}</div>}
-      {!loaded && !error && <div className="empty">جارٍ التحميل...</div>}
+      {!loaded && !error && <Skeleton />}
 
       <AdminAccount />
 
@@ -113,8 +116,11 @@ export default function SettingsPage() {
             const c = num(commission, 'العمولة');
             await put('MIN_TOPUP', m);
             await put('COMMISSION', c);
+            await put('COMMISSION_ENABLED', commOn);
           }}>
             <Field label="أقل مبلغ للشحن (دينار)" value={minTopup} onChange={setMinTopup} ltr inputMode="decimal" />
+            <Toggle checked={commOn} onChange={setCommOn} label="تفعيل عمولة هاتلي على المشاوير" />
+            <span className="small muted">إيقاف العمولة يسري على الطلبات الجديدة فقط، وما تم قبل كده يبقى كما هو.</span>
             <Field label="عمولة النظام لكل مشوار (دينار)" value={commission} onChange={setCommission} ltr inputMode="decimal"
               hint="تُخصم من حصة المندوب، ولا تُضاف على الشركة." />
           </Block>

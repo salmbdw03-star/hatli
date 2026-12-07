@@ -4,6 +4,8 @@ export const SETTING_DEFAULTS = {
   MIN_TOPUP: 150,
   // عمولة النظام الثابتة لكل مشوار، تُخصم من حصة المندوب (دينار)
   COMMISSION: 2,
+  // تشغيل/إيقاف عمولة هاتلي. الإيقاف يسري على الطلبات الجديدة فقط ولا يمس ما سبق
+  COMMISSION_ENABLED: true,
   // الاشتراك الشهري للشركات، مطفأ افتراضياً
   MONTHLY_FEE: { enabled: false, amount: 50, day: 1 },
   // مدد البحث عن مندوب

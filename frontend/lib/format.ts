@@ -17,6 +17,7 @@ export const LEDGER_LABELS: Record<string, string> = {
   RELEASE: 'إرجاع مبلغ محجوز',
   CHARGE: 'أجرة توصيل',
   DRIVER_EARNING: 'أرباح مشوار',
+  CUSTODY_OFFSET: 'مقاصة عهدة من الأرباح',
   COMMISSION: 'عمولة النظام',
   PAYOUT: 'سحب نقدي',
   MONTHLY_FEE: 'اشتراك شهري',
