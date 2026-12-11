@@ -13,6 +13,7 @@ interface Detail {
   items: { id: string; label: string; from: string | null; to: string | null; recipientName: string | null; recipientPhone: string | null; amount: string; settled: string; createdAt: string }[];
   settlements: { id: string; amount: string; method: 'CASH' | 'OFFSET'; note: string | null; createdAt: string }[];
 }
+interface DuesRow { companyId: string; name: string; phone: string; balance: string }
 interface Sponsored { total: string; count: number; trips: { id: string; label: string; company: string; driver: string | null; price: string; status: string; from: string | null; to: string | null; sponsoredAt: string }[] }
 
 function DriverSheet({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
@@ -80,7 +81,48 @@ function DriverSheet({ row, onClose, onDone }: { row: Row; onClose: () => void; 
   );
 }
 
+function DuesSheet({ row, onClose, onDone }: { row: DuesRow; onClose: () => void; onDone: () => void }) {
+  const d = useApi<{ balance: string; entries: { id: string; kind: string; amount: string; note: string | null; createdAt: string }[] }>(`/admin/dues/${row.companyId}`);
+  const act = useAction();
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const balance = Number(d.data?.balance ?? row.balance);
+  const ok = Number(amount) > 0 && Number(amount) <= balance;
+  const pay = async () => {
+    const res = await act.run(() => api(`/admin/dues/${row.companyId}/payout`, { method: 'POST', body: { amount: amount.trim(), note: note.trim() || undefined } }));
+    if (res) { setAmount(''); setNote(''); d.reload(); onDone(); }
+  };
+  return (
+    <Sheet open onClose={onClose} title={`مستحقات ${row.name}`}>
+      <div className="tile"><span className="label">المستحق للمتجر</span><span className="count num">{formatMoney(d.data?.balance ?? row.balance)}</span></div>
+      {balance > 0 && (
+        <div className="stack">
+          <div className="field">
+            <label htmlFor="du-a">المبلغ اللي سلّمته للمتجر</label>
+            <input id="du-a" className="input" dir="ltr" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={`حتى ${balance}`} />
+            <button className="link-btn" onClick={() => setAmount(String(balance))}>تسليم الكل ({formatMoney(balance)})</button>
+          </div>
+          <input className="input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري)" />
+          {act.error && <div className="alert">{act.error}</div>}
+          <button className="btn primary big" disabled={!ok || act.busy} onClick={pay}>{act.busy ? 'جارٍ التسجيل...' : 'تسجيل التسليم للمتجر'}</button>
+        </div>
+      )}
+      <span className="section-title">السجل</span>
+      <ul className="ledger">
+        {d.data?.entries.map((e) => (
+          <li key={e.id}>
+            <div><div>{e.kind === 'ACCRUAL' ? 'بضاعة حُصّلت' : 'سُلّمت للمتجر'}</div><div className="small muted">{formatDateTime(e.createdAt)}{e.note ? ` · ${e.note}` : ''}</div></div>
+            <span className={`amount ${Number(e.amount) > 0 ? 'plus' : 'minus'}`}>{formatMoney(e.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}
+
 export default function CustodyPage() {
+  const dues = useApi<{ companies: DuesRow[]; total: string }>('/admin/dues', 15000);
+  const [duesSel, setDuesSel] = useState<DuesRow | null>(null);
   const list = useApi<{ drivers: Row[]; totalRemaining: string }>('/admin/custody', 15000);
   const sp = useApi<Sponsored>('/admin/reports/sponsored');
   const [sel, setSel] = useState<Row | null>(null);
@@ -103,6 +145,20 @@ export default function CustodyPage() {
       </section>
 
       <section className="card stack">
+        <span className="section-title">مستحقات المتاجر عند هاتلي</span>
+        <div className="kv"><span className="k">إجمالي المستحق للمتاجر</span><strong className="num">{dues.data ? formatMoney(dues.data.total) : '—'}</strong></div>
+        {dues.data?.companies.length === 0 && <div className="empty">لا توجد مستحقات</div>}
+        <div className="list">
+          {dues.data?.companies.map((r) => (
+            <button key={r.companyId} className="item row between" onClick={() => setDuesSel(r)}>
+              <span><strong>{r.name}</strong></span>
+              <strong className="num" style={{ color: 'var(--accent)' }}>{formatMoney(r.balance)}</strong>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card stack">
         <span className="section-title">توصيل على حساب هاتلي</span>
         <div className="kv"><span className="k">إجمالي التكلفة ({sp.data?.count ?? 0} مشوار)</span><strong className="num">{sp.data ? formatMoney(sp.data.total) : '—'}</strong></div>
         <p className="small muted">للتقارير فقط، ولا تنقص من رصيد الأدمن.</p>
@@ -115,6 +171,7 @@ export default function CustodyPage() {
           ))}
         </ul>
       </section>
+      {duesSel && <DuesSheet row={duesSel} onClose={() => setDuesSel(null)} onDone={dues.reload} />}
       {sel && <DriverSheet row={sel} onClose={() => setSel(null)} onDone={list.reload} />}
     </AdminPage>
   );

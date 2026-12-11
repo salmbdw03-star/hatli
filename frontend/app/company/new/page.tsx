@@ -10,8 +10,8 @@ import { haversineKm } from '@/lib/route';
 import { useAction, useApi } from '@/lib/hooks';
 import { CompanyHome, Point, Quote, SavedPlace } from '@/lib/types';
 
-interface Draft { pickup: Point | null; drop: Point | null; notes: string; rName: string; rPhone: string }
-const empty = (): Draft => ({ pickup: null, drop: null, notes: '', rName: '', rPhone: '' });
+interface Draft { pickup: Point | null; drop: Point | null; notes: string; rName: string; rPhone: string; goods: string }
+const empty = (): Draft => ({ pickup: null, drop: null, notes: '', rName: '', rPhone: '', goods: '' });
 type Payer = 'SENDER' | 'RECIPIENT';
 const validPhone = (v: string) => /^[0-9+\s-]{8,20}$/.test(v.trim());
 
@@ -48,7 +48,7 @@ function Content() {
 
   const ready = trips.every((t) => t.pickup && t.drop);
   const quoteBody = JSON.stringify({ trips: trips.map((t) => ({ pickup: t.pickup, drop: t.drop, notes: t.notes.trim() || undefined })) });
-  const body = JSON.stringify({ payer, trips: trips.map((t) => ({ pickup: t.pickup, drop: t.drop, notes: t.notes.trim() || undefined, recipientName: payer === 'RECIPIENT' ? t.rName.trim() || undefined : undefined, recipientPhone: payer === 'RECIPIENT' ? t.rPhone.trim() : undefined })) });
+  const body = JSON.stringify({ payer, trips: trips.map((t) => ({ pickup: t.pickup, drop: t.drop, notes: t.notes.trim() || undefined, recipientName: payer === 'RECIPIENT' ? t.rName.trim() || undefined : undefined, recipientPhone: payer === 'RECIPIENT' ? t.rPhone.trim() : undefined, goodsValue: payer === 'RECIPIENT' && Number(t.goods) > 0 ? t.goods.trim() : undefined })) });
 
   useEffect(() => {
     if (!ready) { setQuote(null); setQuoteError(''); return; }
@@ -68,8 +68,9 @@ function Content() {
   const balance = Number(home.data?.wallet.balance ?? 0);
   const total = Number(quote?.total ?? 0);
   const short = quote && payer === 'SENDER' && total > balance;
+  const goodsOk = payer !== 'RECIPIENT' || trips.every((t) => !t.goods.trim() || /^\d{1,7}(\.\d{1,3})?$/.test(t.goods.trim()));
   const phonesOk = payer !== 'RECIPIENT' || trips.every((t) => validPhone(t.rPhone));
-  const canSend = !!quote && !!payer && phonesOk && !short && !submit.busy;
+  const canSend = !!quote && !!payer && phonesOk && goodsOk && !short && !submit.busy;
 
   async function send() {
     const res = await submit.run(() => api<{ id: string }>('/company/orders', { method: 'POST', body: JSON.parse(body) }));
@@ -136,6 +137,18 @@ function Content() {
                     <input id={`rp${i}`} className="input" inputMode="tel" dir="ltr" autoComplete="off" placeholder="09XXXXXXXX" value={t.rPhone} onChange={(e) => set(i, { rPhone: e.target.value })} />
                     {t.rPhone && !validPhone(t.rPhone) && <span className="small" style={{ color: 'var(--danger)' }}>اكتب رقم هاتف صحيح</span>}
                   </div>
+                  <div className="field">
+                    <label htmlFor={`rg${i}`}>قيمة البضاعة اللي بيستلمها المندوب (اختياري)</label>
+                    <input id={`rg${i}`} className="input" inputMode="decimal" dir="ltr" autoComplete="off" placeholder="0" value={t.goods} onChange={(e) => set(i, { goods: e.target.value.replace(/[^0-9.]/g, '') })} />
+                    <span className="small muted">اتركها فاضية لو ما فيش بضاعة تتحصّل.</span>
+                  </div>
+                  {Number(t.goods) > 0 && quote?.trips[i] && (
+                    <div className="alert ok small">
+                      المستلم يدفع للمندوب <strong className="num">{formatMoney(Number(t.goods) + Number(quote.trips[i].price))}</strong> نقداً
+                      ({formatMoney(t.goods)} بضاعة + {formatMoney(quote.trips[i].price)} توصيل).
+                      قيمة البضاعة تظهر في محفظتك تحت «مستحقاتك من هاتلي».
+                    </div>
+                  )}
                   <div className="field">
                     <label htmlFor={`rn${i}`}>اسم المستلم (اختياري)</label>
                     <input id={`rn${i}`} className="input" maxLength={80} value={t.rName} onChange={(e) => set(i, { rName: e.target.value })} placeholder="مثال: محل النور للطباعة" />

@@ -56,6 +56,19 @@ export class CompanyController {
     return this.orders.create(me.id, dto.trips, dto.payer ?? 'SENDER');
   }
 
+  /** مستحقاتي من هاتلي: قيمة بضاعة حصّلها المندوب لصالحي (منفصلة عن رصيد المحفظة) */
+  @Get('dues')
+  async dues(@CurrentUser() me: AuthUser) {
+    const [agg, entries] = await Promise.all([
+      this.prisma.duesEntry.aggregate({ where: { companyId: me.id }, _sum: { amount: true } }),
+      this.prisma.duesEntry.findMany({ where: { companyId: me.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
+    ]);
+    return {
+      balance: (agg._sum.amount ?? 0).toString(),
+      entries: entries.map((e) => ({ id: e.id, kind: e.kind, amount: e.amount.toString(), note: e.note, orderId: e.orderId, createdAt: e.createdAt })),
+    };
+  }
+
   @Get('orders')
   async list(@CurrentUser() me: AuthUser, @Query('cursor') cursor?: string) {
     const rows = await this.prisma.order.findMany({

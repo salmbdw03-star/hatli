@@ -1,7 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, IsUUID,
-  Length, Max, MaxLength, Min, ValidateNested,
+  Length, Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 
 export class PointDto {
@@ -16,6 +16,7 @@ export class TripInputDto {
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
   @IsOptional() @IsString() @MaxLength(80) recipientName?: string;
   @IsOptional() @IsString() @MaxLength(30) recipientPhone?: string;
+  @IsOptional() @IsString() @Matches(/^\d{1,7}(\.\d{1,3})?$/, { message: 'قيمة البضاعة غير صالحة' }) goodsValue?: string;
 }
 
 export class CreateOrderDto {

@@ -48,7 +48,8 @@ export class DriverController {
     const activeView = (t: any) => ({
       id: t.id, label: `O${t.sequence}`, groupId: t.groupId, status: t.status, notes: t.notes, net: net(t), company: this.companyView(t),
       payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
-      collect: t.payer === 'RECIPIENT' && !t.sponsored ? t.price.toString() : null,
+      collect: t.payer === 'RECIPIENT' && ((t.sponsored ? 0 : Number(t.price)) + Number(t.goodsValue ?? 0)) > 0 ? ((t.sponsored ? 0 : Number(t.price)) + Number(t.goodsValue ?? 0)).toFixed(3).replace(/\.?0+$/, '') : null,
+      goods: t.goodsValue ? t.goodsValue.toString() : null,
       pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
       drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
     });
@@ -57,7 +58,8 @@ export class DriverController {
       secondsLeft: Math.max(0, Math.round((t.offerExpiresAt.getTime() - Date.now()) / 1000)),
       company: t.order.company.name,
       payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
-      collect: t.payer === 'RECIPIENT' && !t.sponsored ? t.price.toString() : null,
+      collect: t.payer === 'RECIPIENT' && ((t.sponsored ? 0 : Number(t.price)) + Number(t.goodsValue ?? 0)) > 0 ? ((t.sponsored ? 0 : Number(t.price)) + Number(t.goodsValue ?? 0)).toFixed(3).replace(/\.?0+$/, '') : null,
+      goods: t.goodsValue ? t.goodsValue.toString() : null,
       pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
       drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
       toPickupKm: profile?.lat != null ? Math.round(distanceMeters(profile.lat, profile.lng, t.pickupLat, t.pickupLng) / 100) / 10 : null,

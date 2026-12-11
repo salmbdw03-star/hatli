@@ -56,7 +56,7 @@ function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTri
             <Route pickup={o.pickup} drop={o.drop} />
             {o.notes && <div className="note"><b>وصف الطلب:</b> {o.notes}</div>}
           </>}
-        {group.some((t) => t.collect) && <div className="note">💵 توصيل على حساب المستلم: تستلم قيمة التوصيل نقداً منه عند التسليم ({formatMoney(group.reduce((a, t) => a + Number(t.collect ?? 0), 0))}).</div>}
+        {group.some((t) => t.collect) && <div className="note">💵 تستلم من المستلم نقداً عند التسليم ({formatMoney(group.reduce((a, t) => a + Number(t.collect ?? 0), 0))}).</div>}
         <div className="small muted">
           {group.length === 1 && o.distanceKm && <>المشوار {o.distanceKm} كم</>}
           {group.length === 1 && o.minutes ? <> · حوالي {o.minutes} دقيقة</> : null}
@@ -143,7 +143,7 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
   const stageText = (toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم') + (multi ? ` · ${labels}` : '');
   const btnText = toPickup
     ? (stop.trips.length > 1 ? `وصلت واستلمت الكل (${labels})` : multi ? `وصلت واستلمت ${labels}` : 'وصلت واستلمت الطلب')
-    : collectTotal > 0 ? `تأكيد التسليم واستلام قيمة التوصيل (${formatMoney(collectTotal)})`
+    : collectTotal > 0 ? `تأكيد التسليم واستلام ${collectTrips.some((t) => t.goods) ? 'المبلغ' : 'قيمة التوصيل'} (${formatMoney(collectTotal)})`
     : (stop.trips.length > 1 ? `تم تسليم الكل (${labels})` : multi ? `تم تسليم ${labels}` : 'تم التسليم');
 
   const confirm = async () => {
@@ -201,7 +201,8 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
           <OList all={all} stop={stop} />
           {collectTrips.length > 0 && (
             <div className="collect-box">
-              <strong>💵 على حساب المستلم: اقبض {formatMoney(collectTotal)} نقداً عند التسليم</strong>
+              <strong>💵 اقبض من المستلم {formatMoney(collectTotal)} نقداً عند التسليم</strong>
+              {collectTrips.some((t) => t.goods) && <span className="small">منها {formatMoney(collectTrips.reduce((a, t) => a + Number(t.goods ?? 0), 0))} قيمة بضاعة للمتجر، والباقي أجرة التوصيل.</span>}
               {collectTrips.map((t) => t.recipientPhone && (
                 <a key={t.id} className="btn ghost" href={`tel:${t.recipientPhone}`}>
                   اتصال بالمستلم{t.recipientName ? ` (${t.recipientName})` : ''} · <span dir="ltr" className="num">{t.recipientPhone}</span>

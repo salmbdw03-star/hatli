@@ -105,6 +105,7 @@ export class OrdersService {
               pickupLat: t.pickup.lat, pickupLng: t.pickup.lng, pickupText: t.pickup.text?.trim() || null,
               dropLat: t.drop.lat, dropLng: t.drop.lng, dropText: t.drop.text?.trim() || null,
               notes: t.notes?.trim() || null,
+              goodsValue: payer === 'RECIPIENT' && t.goodsValue && D(t.goodsValue).gt(0) ? D(t.goodsValue) : null,
               payer, recipientName: t.recipientName?.trim() || null, recipientPhone: t.recipientPhone?.trim() || null,
               distanceKm: p.km, price: p.price, commission: Prisma.Decimal.min(commission, p.price),
               estimatedMinutes: p.minutes,
@@ -307,10 +308,18 @@ export class OrdersService {
         if (trip.commission.gt(0) && admin) {
           await this.wallet.applyEntry(tx, admin.id, trip.commission, 'COMMISSION', 'عمولة مشوار', { orderId: trip.orderId, tripId: id });
         }
-        // الطرف الثاني دفع نقداً للمندوب: القيمة كاملة عهدة عليه للشركة (منفصلة تماماً عن أرباحه)
-        if (trip.payer === 'RECIPIENT' && !trip.sponsored) {
-          await tx.trip.update({ where: { id }, data: { cashCollectedAt: new Date() } });
-          await tx.cashCustody.create({ data: { driverId, tripId: id, orderId: trip.orderId, amount: trip.price } });
+        // الطرف الثاني يدفع للمندوب نقداً: أجرة التوصيل (إلا لو تحملتها هاتلي) + قيمة البضاعة إن وُجدت.
+        // الكل عهدة على المندوب للشركة (منفصلة عن أرباحه). وقيمة البضاعة تُسجَّل مستحقاً للمتجر
+        if (trip.payer === 'RECIPIENT') {
+          const goods = trip.goodsValue ?? D(0);
+          const collect = (trip.sponsored ? D(0) : trip.price).plus(goods);
+          if (collect.gt(0)) {
+            await tx.trip.update({ where: { id }, data: { cashCollectedAt: new Date() } });
+            await tx.cashCustody.create({ data: { driverId, tripId: id, orderId: trip.orderId, amount: collect } });
+          }
+          if (goods.gt(0)) {
+            await tx.duesEntry.create({ data: { companyId: trip.order.companyId, tripId: id, orderId: trip.orderId, kind: 'ACCRUAL', amount: goods, note: 'قيمة بضاعة حصّلها المندوب' } });
+          }
         }
         await this.refreshOrderStatus(tx, trip.orderId);
         const inOrder = await tx.trip.count({ where: { orderId: trip.orderId } });
@@ -364,7 +373,7 @@ export class OrdersService {
       id: t.id, sequence: t.sequence, label: `O${t.sequence}`, groupId: t.groupId ?? null, status: t.status,
       pickup: { lat: t.pickupLat, lng: t.pickupLng, text: t.pickupText },
       drop: { lat: t.dropLat, lng: t.dropLng, text: t.dropText },
-      notes: t.notes, distanceKm: t.distanceKm?.toString() ?? null, price: t.price.toString(),
+      notes: t.notes, distanceKm: t.distanceKm?.toString() ?? null, price: t.price.toString(), goodsValue: t.goodsValue?.toString() ?? null,
       payer: t.payer, sponsored: !!t.sponsored, recipientName: t.recipientName ?? null, recipientPhone: t.recipientPhone ?? null,
       estimatedMinutes: t.estimatedMinutes, cancelReason: t.cancelReason,
       adminAlert: !!t.adminAlertAt && t.status === 'PENDING',

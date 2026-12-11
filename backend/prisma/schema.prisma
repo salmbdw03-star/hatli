@@ -92,6 +92,7 @@ model User {
   inbox            MessageReceipt[]
   pushSubs         PushSubscription[]
   custodies        CashCustody[]
+  duesEntries      DuesEntry[]
   custodySettlements CustodySettlement[] @relation("CustodyDriver")
 
   @@index([role, status])
@@ -187,6 +188,7 @@ model Trip {
   payer            PayerType  @default(SENDER)
   recipientName    String?
   recipientPhone   String?
+  goodsValue       Decimal?   @db.Decimal(14, 3) // قيمة البضاعة التي يحصّلها المندوب من المستلم لصالح المتجر (اختيارية)
   sponsored        Boolean    @default(false) // التوصيل على حساب هاتلي (قرار الأدمن)
   sponsoredAt      DateTime?
   sponsoredById    String?
@@ -207,6 +209,7 @@ model Trip {
   driver User?   @relation("DriverTrips", fields: [driverId], references: [id])
   rating Rating?
   custody CashCustody?
+  duesEntries DuesEntry[]
 
   @@index([driverId, status])
   @@index([orderId])
@@ -371,4 +374,25 @@ model CustodySettlement {
   driver User @relation("CustodyDriver", fields: [driverId], references: [id])
 
   @@index([driverId, createdAt])
+}
+
+// ---------- مستحقات المتجر من هاتلي (قيمة بضاعة حصّلها المندوب نيابةً عنه) ----------
+// منفصلة تماماً عن رصيد المحفظة (الذي يُصرف على الطلبات). المستحقات = مجموع المبالغ (التحصيل موجب، الصرف سالب)
+
+model DuesEntry {
+  id          String   @id @default(uuid())
+  companyId   String
+  tripId      String?
+  orderId     String?
+  kind        String // ACCRUAL = تحصيل بضاعة، PAYOUT = سلّمتها هاتلي للمتجر
+  amount      Decimal  @db.Decimal(14, 3)
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  company User  @relation(fields: [companyId], references: [id])
+  trip    Trip? @relation(fields: [tripId], references: [id])
+
+  @@unique([tripId, kind]) // تحصيل واحد فقط لكل مشوار
+  @@index([companyId, createdAt])
 }

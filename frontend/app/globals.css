@@ -832,3 +832,8 @@ button.item:hover { border-color: var(--accent); background: var(--surface-2); }
 @media (max-width: 360px) { .tile .count { font-size: 24px; } .pay-tx strong { font-size: 15px; } }
 
 @media (prefers-reduced-motion: reduce) { .skeleton-list i { animation: none; } }
+
+/* مستحقات المتجر من هاتلي: منفصلة بصرياً عن رصيد المحفظة */
+.dues-card { border-color: var(--accent); background: var(--accent-soft); }
+.dues-amount { font-size: 30px; font-weight: 800; color: var(--accent); }
+.ledger .amount.minus { color: var(--danger); }
