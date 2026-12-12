@@ -5,7 +5,7 @@ import { AdminPage } from '@/components/AdminPage';
 import { AlertsPanel } from '@/components/AlertsPanel';
 import { Legs, Price, StatusPill } from '@/components/trip';
 import { Sheet, Skeleton } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, assetUrl } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { ORDER_LABEL } from '@/lib/status';
@@ -43,6 +43,9 @@ export default function AdminOrdersPage() {
                   <span className="muted"><Legs from={t.pickupText} to={t.dropText} />{t.driver ? <span>👤 {t.driver}</span> : null}</span>
                   <StatusPill status={t.status} />
                 </div>
+                {t.dropProofUrl && (
+                  <a className="small" href={assetUrl(t.dropProofUrl) ?? '#'} target="_blank" rel="noopener noreferrer">📷 سُلّم بعيداً عن النقطة ({t.dropDistM} م) · صورة التسليم</a>
+                )}
                 {(t.payer === 'RECIPIENT' || t.sponsored) && (
                   <div className="small">{t.sponsored ? '🎁 على حساب هاتلي' : <>🤝 على حساب المستلم <span dir="ltr" className="num">{t.recipientPhone}</span></>}</div>
                 )}

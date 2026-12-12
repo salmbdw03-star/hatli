@@ -837,3 +837,11 @@ button.item:hover { border-color: var(--accent); background: var(--surface-2); }
 .dues-card { border-color: var(--accent); background: var(--accent-soft); }
 .dues-amount { font-size: 30px; font-weight: 800; color: var(--accent); }
 .ledger .amount.minus { color: var(--danger); }
+
+/* ---- تأكيد الاستلام/التسليم: نص واضح + طلب صورة عند البعد ---- */
+.confirm-block{display:flex;flex-direction:column;gap:10px}
+.confirm-ask{margin:0;text-align:center;font-size:15px;font-weight:600;color:var(--text,inherit)}
+.confirm-far{margin:0;padding:10px 12px;border-radius:12px;background:rgba(242,184,102,.14);border:1px solid rgba(242,184,102,.45);font-size:14px;line-height:1.7}
+.proof-why{margin:0;font-size:16px;line-height:1.9}
+.proof-preview{width:100%;max-height:46vh;object-fit:contain;border-radius:14px;background:#0003}
+.proof-card{display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:12px;border:1px solid rgba(242,184,102,.4);background:rgba(242,184,102,.08)}

@@ -124,11 +124,11 @@ export class AdminOrdersController {
   async recent() {
     const rows = await this.prisma.order.findMany({
       orderBy: { createdAt: 'desc' }, take: 50,
-      include: { company: { select: { name: true } }, trips: { select: { id: true, status: true, payer: true, sponsored: true, recipientPhone: true, pickupText: true, dropText: true, driver: { select: { name: true } } } } },
+      include: { company: { select: { name: true } }, trips: { select: { id: true, status: true, payer: true, sponsored: true, recipientPhone: true, dropDistM: true, dropProofUrl: true, pickupText: true, dropText: true, driver: { select: { name: true } } } } },
     });
     return rows.map((o) => ({
       id: o.id, status: o.status, total: o.totalPrice.toString(), createdAt: o.createdAt, company: o.company.name,
-      trips: o.trips.map((t) => ({ id: t.id, status: t.status, payer: t.payer, sponsored: t.sponsored, recipientPhone: t.recipientPhone, pickupText: t.pickupText, dropText: t.dropText, driver: t.driver?.name ?? null })),
+      trips: o.trips.map((t) => ({ id: t.id, status: t.status, payer: t.payer, sponsored: t.sponsored, recipientPhone: t.recipientPhone, dropDistM: t.dropDistM, dropProofUrl: t.dropProofUrl, pickupText: t.pickupText, dropText: t.dropText, driver: t.driver?.name ?? null })),
     }));
   }
 }

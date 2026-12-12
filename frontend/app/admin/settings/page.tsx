@@ -153,9 +153,9 @@ export default function SettingsPage() {
               hint="إن لم يُعيَّن أحد يظهر للشركة «لا يوجد مندوب جاهز» ويُرجَع المبلغ." />
           </Block>
 
-          <Block title="منطقة التأكيد" onSave={async () => { await put('CONFIRM_RADIUS_M', num(confirmR, 'منطقة التأكيد')); }}>
-            <Field label="المسافة المسموحة للتأكيد (متر)" value={confirmR} onChange={setConfirmR} ltr inputMode="numeric"
-              hint="لا يستطيع المندوب تأكيد الوصول أو التسليم إلا داخل هذه المسافة." />
+          <Block title="المسافة قبل طلب الصورة" onSave={async () => { await put('CONFIRM_RADIUS_M', num(confirmR, 'منطقة التأكيد')); }}>
+            <Field label="المسافة بدون صورة (متر)" value={confirmR} onChange={setConfirmR} ltr inputMode="numeric"
+              hint="المندوب يؤكد الاستلام والتسليم دائماً. لو كان أبعد من هذه المسافة عن النقطة، يطلب منه التطبيق صورة للطلبية (تُحفظ مع الموقع)." />
           </Block>
 
           <Block title="رقم الدعم" onSave={async () => { await put('SUPPORT_PHONE', support.trim()); }}>

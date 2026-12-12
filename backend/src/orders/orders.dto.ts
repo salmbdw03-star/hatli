@@ -32,6 +32,11 @@ export class LocationDto {
   @Type(() => Number) @IsLongitude() lng: number;
 }
 
+/** تأكيد الاستلام/التسليم: الموقع دائماً، والصورة (JPEG مصغّرة) مطلوبة فقط لو كان المندوب بعيداً عن النقطة */
+export class ConfirmDto extends LocationDto {
+  @IsOptional() @IsString() @MaxLength(290000) photo?: string;
+}
+
 export class AvailabilityDto {
   @IsBoolean() available: boolean;
 }

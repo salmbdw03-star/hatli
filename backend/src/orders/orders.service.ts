@@ -1,6 +1,9 @@
 import { randomUUID } from 'crypto';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { OrderStatus, Prisma, TripStatus } from '@prisma/client';
+import { UPLOAD_ROOT } from '../me/profile.service';
 import { AuditService } from '../common/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -245,19 +248,32 @@ export class OrdersService {
     return { ok: true };
   }
 
-  private async assertNear(trip: { pickupLat: number; pickupLng: number; dropLat: number; dropLng: number }, which: 'pickup' | 'drop', lat: number, lng: number) {
-    const radius = Number(await this.settings.get('CONFIRM_RADIUS_M'));
+  /** يحسب بُعد المندوب عن النقطة. لو كان خارج المسافة المسموحة فلا بد من صورة (لا نمنعه من التسليم) */
+  private async checkProof(trip: { pickupLat: number; pickupLng: number; dropLat: number; dropLng: number }, which: 'pickup' | 'drop', lat: number, lng: number, photo?: string) {
+    const radius = Number(await this.settings.get('CONFIRM_RADIUS_M')) || 100;
     const [tl, tg] = which === 'pickup' ? [trip.pickupLat, trip.pickupLng] : [trip.dropLat, trip.dropLng];
-    const d = distanceMeters(lat, lng, tl, tg);
-    if (d > radius) {
-      throw new BadRequestException(`لازم تكون قريباً من ${which === 'pickup' ? 'نقطة الاستلام' : 'نقطة التسليم'} (داخل ${radius} متر). أنت بعيد ${Math.round(d)} متراً.`);
-    }
+    const distM = Math.round(distanceMeters(lat, lng, tl, tg));
+    if (distM <= radius) return { distM, proofUrl: null as string | null };
+    if (!photo) throw new BadRequestException(`PROOF_REQUIRED:${distM}`);
+    return { distM, proofUrl: await this.saveProof(photo) };
   }
 
-  async pickup(driverId: string, tripId: string, lat: number, lng: number) {
+  private async saveProof(dataUrl: string) {
+    const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!m) throw new BadRequestException('الصورة غير صالحة، صوّر مرة ثانية');
+    const buf = Buffer.from(m[1], 'base64');
+    if (buf.length > 200 * 1024) throw new BadRequestException('حجم الصورة كبير، صوّر مرة ثانية');
+    if (!(buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)) throw new BadRequestException('الصورة غير صالحة، صوّر مرة ثانية');
+    const name = `${randomUUID()}.jpg`; // اسم عشوائي لا يمكن تخمينه
+    await mkdir(join(UPLOAD_ROOT, 'proofs'), { recursive: true });
+    await writeFile(join(UPLOAD_ROOT, 'proofs', name), buf);
+    return `/api/uploads/proofs/${name}`;
+  }
+
+  async pickup(driverId: string, tripId: string, lat: number, lng: number, photo?: string) {
     const trip = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'HEADING_TO_PICKUP' } });
     if (!trip) throw new NotFoundException('المشوار غير موجود');
-    await this.assertNear(trip, 'pickup', lat, lng);
+    const proof = await this.checkProof(trip, 'pickup', lat, lng, photo);
     // مشاوير نفس المجموعة المستلَمة من نفس المكان تُستلم دفعة واحدة
     const ids = [tripId];
     if (trip.groupId) {
@@ -266,20 +282,20 @@ export class OrdersService {
         if (distanceMeters(trip.pickupLat, trip.pickupLng, s.pickupLat, s.pickupLng) <= GROUP_RADIUS_M) ids.push(s.id);
       }
     }
-    await this.prisma.trip.updateMany({ where: { id: { in: ids }, driverId, status: 'HEADING_TO_PICKUP' }, data: { status: 'PICKED_UP', pickedUpAt: new Date() } });
+    await this.prisma.trip.updateMany({ where: { id: { in: ids }, driverId, status: 'HEADING_TO_PICKUP' }, data: { status: 'PICKED_UP', pickedUpAt: new Date(), pickupDistM: proof.distM, pickupProofUrl: proof.proofUrl } });
     // في الطلبات المتعددة نذكر أي مشوار (O1, O2...) تم استلامه
     const total = await this.prisma.trip.count({ where: { orderId: trip.orderId } });
     const rows = await this.prisma.trip.findMany({ where: { id: { in: ids } }, select: { sequence: true }, orderBy: { sequence: 'asc' } });
     const labels = total > 1 ? rows.map((r) => `O${r.sequence}`).join(' و') : null;
-    void this.notifyCompany(tripId, labels ? `تم استلام ${labels}` : 'تم استلام الطلب', 'المندوب في الطريق إلى نقطة التسليم.');
+    void this.notifyCompany(tripId, labels ? `تم استلام ${labels}` : 'تم استلام الطلب', proof.proofUrl ? 'المندوب في الطريق إلى نقطة التسليم. (التأكيد تم بعيداً عن نقطة الاستلام مع صورة)' : 'المندوب في الطريق إلى نقطة التسليم.');
     return { ok: true, count: ids.length };
   }
 
   /** التسليم: نفك الحجز، ونحوّل أرباح المندوب والعمولة. مشاوير المجموعة المسلَّمة في نفس المكان تُسلَّم معاً */
-  async deliver(driverId: string, tripId: string, lat: number, lng: number) {
+  async deliver(driverId: string, tripId: string, lat: number, lng: number, photo?: string) {
     const found = await this.prisma.trip.findFirst({ where: { id: tripId, driverId, status: 'PICKED_UP' } });
     if (!found) throw new NotFoundException('المشوار غير موجود');
-    await this.assertNear(found, 'drop', lat, lng);
+    const proof = await this.checkProof(found, 'drop', lat, lng, photo);
 
     const ids = [tripId];
     if (found.groupId) {
@@ -293,7 +309,7 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       let earned = D(0);
       for (const id of ids) {
-        const res = await tx.trip.updateMany({ where: { id, driverId, status: 'PICKED_UP' }, data: { status: 'DELIVERED', deliveredAt: new Date() } });
+        const res = await tx.trip.updateMany({ where: { id, driverId, status: 'PICKED_UP' }, data: { status: 'DELIVERED', deliveredAt: new Date(), dropDistM: proof.distM, dropProofUrl: proof.proofUrl, dropConfirmLat: lat, dropConfirmLng: lng } });
         if (res.count === 0) {
           if (id === tripId) throw new BadRequestException('تم تسليم المشوار مسبقاً');
           continue;
@@ -323,7 +339,7 @@ export class OrdersService {
         }
         await this.refreshOrderStatus(tx, trip.orderId);
         const inOrder = await tx.trip.count({ where: { orderId: trip.orderId } });
-        void this.notifyCompany(id, inOrder > 1 ? `تم تسليم O${trip.sequence}` : 'تم تسليم الطلب', 'يمكنك الآن تقييم المندوب.');
+        void this.notifyCompany(id, inOrder > 1 ? `تم تسليم O${trip.sequence}` : 'تم تسليم الطلب', proof.proofUrl ? 'سُلّم الطلب في مكان يبعد عن النقطة المحددة، وتجد صورة التسليم في تفاصيل الطلب.' : 'يمكنك الآن تقييم المندوب.');
         earned = earned.plus(net);
       }
       return { ok: true, earned: earned.toString(), count: ids.length };
@@ -378,6 +394,8 @@ export class OrdersService {
       estimatedMinutes: t.estimatedMinutes, cancelReason: t.cancelReason,
       adminAlert: !!t.adminAlertAt && t.status === 'PENDING',
       searchPhase, searchSecondsLeft,
+      pickupDistM: t.pickupDistM ?? null, pickupProofUrl: t.pickupProofUrl ?? null, dropDistM: t.dropDistM ?? null, dropProofUrl: t.dropProofUrl ?? null,
+      dropConfirm: t.dropConfirmLat != null ? { lat: t.dropConfirmLat, lng: t.dropConfirmLng } : null,
       acceptedAt: t.acceptedAt, pickedUpAt: t.pickedUpAt, deliveredAt: t.deliveredAt, createdAt: t.createdAt,
       rating: t.rating ? { stars: t.rating.stars, comment: t.rating.comment } : null,
       driver,

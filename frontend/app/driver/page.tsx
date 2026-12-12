@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DriverPage } from '@/components/DriverPage';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
 import { InstallCard } from '@/components/PwaCards';
 import { Route } from '@/components/trip';
-import { Toggle } from '@/components/ui';
+import { Sheet, Toggle } from '@/components/ui';
+import { resizeToProof } from '@/lib/image';
 import { api } from '@/lib/api';
 import { ping } from '@/lib/alert';
 import { formatMoney } from '@/lib/format';
@@ -141,18 +143,45 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
   const collectTrips = stop.trips.filter((t) => t.collect);
   const collectTotal = collectTrips.reduce((x, t) => x + Number(t.collect), 0);
   const stageText = (toPickup ? 'توجّه لنقطة الاستلام' : 'توجّه لنقطة التسليم') + (multi ? ` · ${labels}` : '');
+  const verb = toPickup ? 'استلمت' : 'سلّمت';
   const btnText = toPickup
-    ? (stop.trips.length > 1 ? `وصلت واستلمت الكل (${labels})` : multi ? `وصلت واستلمت ${labels}` : 'وصلت واستلمت الطلب')
-    : collectTotal > 0 ? `تأكيد التسليم واستلام ${collectTrips.some((t) => t.goods) ? 'المبلغ' : 'قيمة التوصيل'} (${formatMoney(collectTotal)})`
-    : (stop.trips.length > 1 ? `تم تسليم الكل (${labels})` : multi ? `تم تسليم ${labels}` : 'تم التسليم');
+    ? (stop.trips.length > 1 ? `✓ استلمت الكل (${labels}) · تأكيد` : multi ? `✓ استلمت ${labels} · تأكيد` : '✓ استلمت الطلب · تأكيد')
+    : collectTotal > 0 ? `✓ سلّمت واستلمت ${formatMoney(collectTotal)} · تأكيد`
+    : (stop.trips.length > 1 ? `✓ سلّمت الكل (${labels}) · تأكيد` : multi ? `✓ سلّمت ${labels} · تأكيد` : '✓ سلّمت الطلب · تأكيد');
+  const askText = toPickup ? 'بعد ما تستلم الطلب من الزبون اضغط «تأكيد»' : collectTotal > 0 ? 'بعد ما تسلّم الطلب وتقبض المبلغ من المستلم اضغط «تأكيد»' : 'بعد ما تسلّم الطلب للمستلم اضغط «تأكيد»';
 
-  const confirm = async () => {
+  // الزر ظاهر دائماً. لو كان المندوب بعيداً عن النقطة المحددة نطلب صورة واحدة للطلبية (التسليم قد يتم في مكان غير النقطة)
+  const distNow = me ? Math.round(haversineKm(me, target) * 1000) : null;
+  const far = distNow != null && distNow > radius;
+  const [proofFor, setProofFor] = useState<number | null>(null); // بُعد المندوب (متر) عند فتح نافذة التصوير
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoErr, setPhotoErr] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const send = async (withPhoto?: string) => {
     const r = await act.run(async () => {
       const p = await getPosition();
-      return api(`/driver/trips/${a.id}/${toPickup ? 'pickup' : 'deliver'}`, { method: 'POST', body: p });
+      try {
+        return await api(`/driver/trips/${a.id}/${toPickup ? 'pickup' : 'deliver'}`, { method: 'POST', body: withPhoto ? { ...p, photo: withPhoto } : p });
+      } catch (e) {
+        const m = e instanceof Error ? e.message : '';
+        if (m.startsWith('PROOF_REQUIRED')) { setProofFor(Number(m.split(':')[1]) || radius + 1); return 'PROOF' as const; }
+        throw e;
+      }
     });
-    if (r) onDone();
+    if (r === 'PROOF') return;
+    if (r) { setProofFor(null); setPhoto(null); onDone(); }
   };
+  const confirm = async () => {
+    if (far) { setPhoto(null); setPhotoErr(''); setProofFor(distNow); return; }
+    await send();
+  };
+  const pickPhoto = async (f?: File | null) => {
+    if (!f) return;
+    setPhotoErr('');
+    try { setPhoto(await resizeToProof(f)); } catch (e) { setPhotoErr(e instanceof Error ? e.message : 'تعذر قراءة الصورة'); }
+  };
+  const farLabel = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} كم` : `${Math.round(m)} متر`);
 
   const links = (
     <div className="row">
@@ -161,15 +190,40 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
     </div>
   );
   const confirmBtn = (
-    <button className="btn primary big" disabled={act.busy} onClick={confirm}>
-      {act.busy ? 'جارٍ التأكيد...' : btnText}
-    </button>
+    <div className="confirm-block">
+      <p className="confirm-ask">{askText}</p>
+      {far && <p className="confirm-far">📍 أنت بعيد عن النقطة المحددة بحوالي <b>{farLabel(distNow as number)}</b>. لو {verb} في مكان ثاني عادي، اضغط «تأكيد» وصوّر الطلبية.</p>}
+      <button className="btn primary big" disabled={act.busy} onClick={confirm}>
+        {act.busy && proofFor == null ? 'جارٍ التأكيد...' : btnText}
+      </button>
+    </div>
   );
+  const proofSheet = proofFor != null && createPortal(
+    <Sheet open onClose={() => { if (!act.busy) setProofFor(null); }} title="📷 صوّر الطلبية">
+      <p className="proof-why">
+        أنت بعيد عن النقطة المحددة بحوالي <b>{farLabel(proofFor)}</b>. ما في مشكلة لو {verb} في مكان ثاني، لكن نحتاج <b>صورة وحدة</b> للطلبية {toPickup ? 'معاك' : 'مع المستلم أو في مكان التسليم'}. الصورة تحمي حقك لو صار أي خلاف.
+      </p>
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void pickPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+      {photo ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="proof-preview" src={photo} alt="صورة الطلبية" />
+          {act.error && <div className="alert">{act.error}</div>}
+          <button className="btn primary big" disabled={act.busy} onClick={() => void send(photo)}>{act.busy ? 'جارٍ التأكيد...' : `تمام، أكّد ${toPickup ? 'الاستلام' : 'التسليم'}`}</button>
+          <button className="btn ghost" disabled={act.busy} onClick={() => fileRef.current?.click()}>إعادة التصوير</button>
+        </>
+      ) : (
+        <>
+          {photoErr && <div className="alert">{photoErr}</div>}
+          <button className="btn primary big" onClick={() => fileRef.current?.click()}>📷 افتح الكاميرا وصوّر</button>
+          <button className="btn ghost" onClick={() => setProofFor(null)}>رجوع</button>
+        </>
+      )}
+    </Sheet>, document.body);
 
   if (full) {
-    // الأزرار تظهر وحدها داخل منطقة التأكيد (إعداد الأدمن، افتراضياً 100 متر). بدون GPS لا نمنع المندوب، والخادم يتحقق من المسافة
-    const dist = me ? haversineKm(me, target) * 1000 : null;
-    const near = dist == null || dist <= radius;
+    // الزر ظاهر دائماً. الصورة تُطلب فقط لو كان المندوب خارج المسافة المسموحة (إعداد الأدمن)
+    const dist = distNow;
     const km = stats ? stats.remainingKm : dist != null ? dist / 1000 : null;
     return (
       <div className="trip-full" ref={root}>
@@ -215,11 +269,10 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
             <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
           </div>
           {act.error && <div className="alert">{act.error}</div>}
-          {near
-            ? <div className="sticky-act">{confirmBtn}</div>
-            : <p className="small muted" style={{ textAlign: 'center' }}>يظهر زر التأكيد تلقائياً عند اقترابك من النقطة (داخل {radius} م، تبقى {Math.round(dist as number)} م)</p>}
+          <div className="sticky-act">{confirmBtn}</div>
           <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
         </div>
+        {proofSheet}
       </div>
     );
   }
@@ -242,8 +295,8 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
       {links}
       {act.error && <div className="alert">{act.error}</div>}
       {confirmBtn}
-      <p className="small muted">يُقبل التأكيد فقط عندما تكون قريباً من النقطة (حسب إعداد الإدارة).</p>
       <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
+      {proofSheet}
     </section>
   );
 }

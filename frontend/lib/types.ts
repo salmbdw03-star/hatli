@@ -67,6 +67,7 @@ export interface TripView {
   pickup: Point; drop: Point; notes: string | null; distanceKm: string | null; price: string;
   estimatedMinutes: number | null; cancelReason: string | null; adminAlert: boolean;
   searchPhase?: 'SEARCH' | 'ADMIN' | null; searchSecondsLeft?: number | null;
+  pickupDistM?: number | null; pickupProofUrl?: string | null; dropDistM?: number | null; dropProofUrl?: string | null; dropConfirm?: { lat: number; lng: number } | null;
   acceptedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null; createdAt: string;
   rating: { stars: number; comment: string | null } | null; driver: TripDriver | null;
 }
@@ -129,5 +130,5 @@ export interface AlertTrip {
 
 export interface AdminOrderRow {
   id: string; status: OrderStatus; total: string; createdAt: string; company: string;
-  trips: { id: string; status: TripStatus; payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientPhone?: string | null; pickupText: string | null; dropText: string | null; driver: string | null }[];
+  trips: { id: string; status: TripStatus; payer?: 'SENDER' | 'RECIPIENT'; sponsored?: boolean; recipientPhone?: string | null; dropDistM?: number | null; dropProofUrl?: string | null; pickupText: string | null; dropText: string | null; driver: string | null }[];
 }

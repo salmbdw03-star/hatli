@@ -7,7 +7,7 @@ import { SearchCountdown } from '@/components/SearchCountdown';
 import { Legs, Price, Progress, Route, StatusPill, Stars } from '@/components/trip';
 import { MapMarker, MapView, TrackMap, TrackStats } from '@/components/map/lazy';
 import { Avatar, ConfirmSheet, Sheet } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, assetUrl } from '@/lib/api';
 import { formatDateTime, localPhone } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
 import { ORDER_LABEL } from '@/lib/status';
@@ -161,6 +161,16 @@ function TripBlock({ t, onChange, allowFull, shared = false, label }: { t: TripV
       })()}
 
       {t.deliveredAt && <div className="small muted">سُلّم في {formatDateTime(t.deliveredAt)}</div>}
+      {t.dropProofUrl && (
+        <div className="proof-card">
+          <div className="small"><b>📍 سُلّم في مكان يبعد حوالي {(t.dropDistM ?? 0) >= 1000 ? `${((t.dropDistM ?? 0) / 1000).toFixed(1)} كم` : `${t.dropDistM} متر`} عن النقطة المحددة</b>، وهذه صورة التسليم:</div>
+          <a href={assetUrl(t.dropProofUrl) ?? '#'} target="_blank" rel="noopener noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={assetUrl(t.dropProofUrl) ?? ''} alt="صورة التسليم" className="proof-preview" />
+          </a>
+          {t.dropConfirm && <a className="small" href={`https://www.google.com/maps?q=${t.dropConfirm.lat},${t.dropConfirm.lng}`} target="_blank" rel="noopener noreferrer">عرض مكان التسليم الفعلي على الخريطة</a>}
+        </div>
+      )}
 
       {t.status === 'DELIVERED' && (t.rating
         ? <div className="row"><span className="small muted">تقييمك:</span><Stars value={t.rating.stars} /></div>

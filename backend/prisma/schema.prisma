@@ -203,6 +203,13 @@ model Trip {
   acceptedAt       DateTime?
   pickedUpAt       DateTime?
   deliveredAt      DateTime?
+  // ----- إثبات الاستلام والتسليم (يُسجَّل تلقائياً عند الضغط) -----
+  pickupDistM      Int? // بُعد المندوب عن نقطة الاستلام لحظة التأكيد (متر)
+  pickupProofUrl   String? // صورة تُطلب فقط لو كان بعيداً
+  dropDistM        Int?
+  dropProofUrl     String?
+  dropConfirmLat   Float?
+  dropConfirmLng   Float?
   createdAt        DateTime   @default(now())
 
   order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)

@@ -7,7 +7,7 @@ import { LiveGateway } from '../live/live.gateway';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { distanceMeters } from './geo.util';
-import { AvailabilityDto, LocationDto } from './orders.dto';
+import { AvailabilityDto, LocationDto, ConfirmDto } from './orders.dto';
 import { ACTIVE_TRIP, OrdersService } from './orders.service';
 
 const startOfDay = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
@@ -106,13 +106,13 @@ export class DriverController {
   decline(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.orders.decline(me.id, id); }
 
   @Post('trips/:id/pickup')
-  pickup(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LocationDto) {
-    return this.orders.pickup(me.id, id, dto.lat, dto.lng);
+  pickup(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmDto) {
+    return this.orders.pickup(me.id, id, dto.lat, dto.lng, dto.photo);
   }
 
   @Post('trips/:id/deliver')
-  deliver(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LocationDto) {
-    return this.orders.deliver(me.id, id, dto.lat, dto.lng);
+  deliver(@CurrentUser() me: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ConfirmDto) {
+    return this.orders.deliver(me.id, id, dto.lat, dto.lng, dto.photo);
   }
 
   /** عهدة المندوب للشركة (منفصلة عن أرباحه) */
