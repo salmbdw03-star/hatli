@@ -80,7 +80,7 @@ export default function Index() {
         <div className="land-bg" aria-hidden="true"><span className="orb a" /><span className="orb b" /></div>
         <div className="land-wrap land-hero-in">
           <div className="reveal" style={{ '--d': '0ms' } as React.CSSProperties}>
-            <span className="land-tag">للمطابع وشركات الدعاية والإعلان</span>
+            <span className="land-tag">للمتاجر والشركات</span>
             <h1>توصيل طلباتك، <em>بسرعة وبنظام مرتب</em></h1>
             <p className="land-lead">اطلب مندوباً في دقيقة، تابعه على الخريطة، وادفع من محفظتك. كل مشوار موثّق بسعر واضح ومن غير تعقيد.</p>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
@@ -91,7 +91,7 @@ export default function Index() {
           <div className="land-card reveal" style={{ '--d': '200ms' } as React.CSSProperties} aria-hidden="true">
             <div className="row between"><span className="small muted">مشوار جارٍ</span><span className="land-pill">في الطريق</span></div>
             <div className="land-route">
-              <span><i className="dot-key" style={{ background: '#f2b866' }} />المطبعة</span>
+              <span><i className="dot-key" style={{ background: '#f2b866' }} />المتجر</span>
               <span className="land-line" />
               <span><i className="dot-key" style={{ background: '#5fd0a6' }} />العميل</span>
             </div>

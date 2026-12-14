@@ -26,7 +26,7 @@ const BOOT_CSS = `html,body{background:#1a1027;margin:0}#boot{position:fixed;ins
 
 export const metadata: Metadata = {
   title: { default: 'هاتلي', template: '%s — هاتلي' },
-  description: 'توصيل سريع ومنظم للمطابع وشركات الدعاية',
+  description: 'توصيل سريع ومنظم للمتاجر والشركات',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'هاتلي', statusBarStyle: 'black-translucent', startupImage: STARTUP },
   icons: { apple: '/apple-touch-icon.png' },
