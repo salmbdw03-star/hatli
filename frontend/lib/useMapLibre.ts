@@ -7,9 +7,8 @@ import { BaseKind, DEFAULT_CENTER, MAPBOX_TOKEN, MAPTILER_KEY, OSM_STYLE, styleF
 
 type ML = typeof import('maplibre-gl');
 
-/** الافتراضي الخريطة العادية لأنها أخف بكثير وتظهر أسرع (القمر الصناعي صور ثقيلة). الزر في الخريطة يبدّل للقمر الصناعي.
- *  لإرجاع القمر الصناعي كافتراضي: غيّر 'streets' إلى (MAPBOX_TOKEN || MAPTILER_KEY) ? 'satellite' : 'streets' */
-const DEFAULT_KIND: BaseKind = 'streets';
+/** الافتراضي القمر الصناعي (متى وُجد مفتاح خريطة)، وزر «خريطة» يبدّل للعادية. بدون مفتاح تبقى العادية لأنها الوحيدة المتاحة */
+const DEFAULT_KIND: BaseKind = (MAPBOX_TOKEN || MAPTILER_KEY) ? 'satellite' : 'streets';
 
 /** ينشئ خريطة MapLibre داخل عنصر، مع أسماء عربية ودعم الاتجاه من اليمين لليسار وبديل عند رفض المفتاح */
 export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: { center?: [number, number]; zoom?: number; interactive?: boolean } = {}) {
