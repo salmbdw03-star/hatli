@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
 import { DEFAULT_CENTER, FoundPlace, extractMapsLink, parseLatLng, parseMapsUrl, reverseGeocode, searchPlaces } from '@/lib/map';
-import { getPosition } from '@/lib/geo';
+import { getPosition, lastKnownPosition } from '@/lib/geo';
 import { useMapLibre } from '@/lib/useMapLibre';
 import { Point } from '@/lib/types';
 
+const CAR_ICON = '<svg viewBox="0 0 24 40" width="26" height="42" aria-hidden="true"><rect x="3" y="2" width="18" height="36" rx="8" fill="currentColor" stroke="#fff" stroke-width="2"/><rect x="6" y="10" width="12" height="8" rx="2" fill="#dbe9ff"/><rect x="6" y="25" width="12" height="6" rx="2" fill="#dbe9ff"/><rect x="6" y="4" width="3" height="3" rx="1.5" fill="#fff"/><rect x="15" y="4" width="3" height="3" rx="1.5" fill="#fff"/></svg>';
+
 /** اختيار نقطة من الخريطة: حرّك الخريطة حتى تصير الدبوس على المكان، أو ابحث بالاسم */
 export default function MapPicker({
-  title, onPick, onClose, start, saved, confirmLabel, autoLocate, anchor, closeOnPick = true, describe,
+  title, onPick, onClose, start, saved, confirmLabel, autoLocate, anchor, closeOnPick = true, describe, showDrivers = false,
 }: {
   title: string; onPick: (p: Point, note?: string) => void; onClose: () => void;
   describe?: { placeholder: string; initial?: string }; // يطلب وصفاً إلزامياً للمكان (عمارة، دور، قرب...)
@@ -20,10 +22,13 @@ export default function MapPicker({
   autoLocate?: boolean;        // يبدأ من موقع المستخدم الحالي
   anchor?: { lat: number; lng: number } | null; // نقطة ثابتة تُعرض (مثل الاستلام عند اختيار التسليم)
   closeOnPick?: boolean;
+  showDrivers?: boolean;       // يعرض المندوبين المتاحين كسيارات (بلا أسماء، مواقع تقريبية)
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const init: [number, number] = start ? [start.lng, start.lat] : DEFAULT_CENTER;
-  const { mapRef, libRef, ready, notice, kind, setKind, hasKey } = useMapLibre(box, { center: init, zoom: start ? 16 : 13 });
+  // آخر موقع معروف: الخريطة تبدأ قريبة منك فوراً، فلا تُحمَّل صور مكان ثم تقفز لمكان آخر
+  const last = useRef(autoLocate && !start ? lastKnownPosition() : null).current;
+  const init: [number, number] = start ? [start.lng, start.lat] : last ? [last.lng, last.lat] : DEFAULT_CENTER;
+  const { mapRef, libRef, ready, notice, kind, setKind, hasKey } = useMapLibre(box, { center: init, zoom: start ? 16 : last ? 15 : 13 });
 
   const [q, setQ] = useState('');
   const [results, setResults] = useState<FoundPlace[] | null>(null);
@@ -37,14 +42,52 @@ export default function MapPicker({
   const labelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // بدء الخريطة من موقع المستخدم الحالي
+  // GPS يبدأ مع فتح الصفحة بالتوازي مع تحميل الخريطة (لا ننتظر أحدهما الآخر)، والخريطة تظهر أولاً
+  const gps = useRef<Promise<{ lat: number; lng: number }> | null>(null);
+  if (autoLocate && !start && !gps.current && typeof window !== 'undefined') { gps.current = getPosition(); gps.current.catch(() => undefined); }
   useEffect(() => {
-    if (!ready || !autoLocate || start) return;
+    if (!ready || !autoLocate || start || !gps.current) return;
     let off = false;
-    getPosition().then((p) => { if (!off) mapRef.current?.jumpTo({ center: [p.lng, p.lat], zoom: 16 }); }).catch(() => {
+    gps.current.then((p) => { if (!off) mapRef.current?.jumpTo({ center: [p.lng, p.lat], zoom: 16 }); }).catch(() => {
       if (!off) setError('تعذر تحديد موقعك. حرّك الخريطة أو ابحث عن المكان.');
     });
     return () => { off = true; };
   }, [ready, autoLocate, start, mapRef]);
+
+  // المندوبون المتاحون حول مركز الخريطة: أيقونات سيارة فقط، تتحدث كل 12 ثانية
+  useEffect(() => {
+    if (!showDrivers || !ready) return;
+    const map = mapRef.current;
+    const ml = libRef.current;
+    if (!map || !ml) return;
+    const cars = new Map<string, import('maplibre-gl').Marker>();
+    let off = false;
+    const load = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const c = map.getCenter();
+        const r = await api<{ drivers: { id: string; lat: number; lng: number }[] }>(`/company/nearby-drivers?lat=${c.lat}&lng=${c.lng}`);
+        if (off) return;
+        const keep = new Set(r.drivers.map((d) => d.id));
+        cars.forEach((mk, id) => { if (!keep.has(id)) { mk.remove(); cars.delete(id); } });
+        r.drivers.forEach((d) => {
+          const ex = cars.get(d.id);
+          if (ex) { ex.setLngLat([d.lng, d.lat]); return; }
+          const el = document.createElement('div');
+          el.className = 'map-car driver';
+          el.style.pointerEvents = 'none'; // لا تعيق تحريك الخريطة
+          const inner = document.createElement('div');
+          inner.className = 'car-body';
+          inner.innerHTML = CAR_ICON;
+          el.appendChild(inner);
+          cars.set(d.id, new ml.Marker({ element: el }).setLngLat([d.lng, d.lat]).addTo(map));
+        });
+      } catch { /* ميزة اختيارية: نتجاهل أي خطأ */ }
+    };
+    void load();
+    const t = setInterval(load, 12000);
+    return () => { off = true; clearInterval(t); cars.forEach((mk) => mk.remove()); };
+  }, [showDrivers, ready, mapRef, libRef]);
 
   // علامة ثابتة لنقطة سابقة، وتقريب الخريطة لتشملها
   useEffect(() => {

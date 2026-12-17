@@ -188,6 +188,7 @@ function Content() {
               initial: (isPickup ? t?.pickup?.text : t?.drop?.text)?.split(' — ')[1] ?? '',
             }}
             closeOnPick={false}
+            showDrivers
             onClose={() => setStage(null)}
             onPick={(p, note) => {
               // لو النقطة قريبة (٨٠ م) من مكان مسجّل (مطبعة/شركة) نكتب اسمه، وإلا نكتب المنطقة اللي حددها الزبون على الخريطة

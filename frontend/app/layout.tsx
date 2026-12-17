@@ -2,11 +2,12 @@ import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Sans_Arabic } from 'next/font/google';
 import { PwaRegister } from '@/components/PwaRegister';
 import { AuthProvider } from '@/lib/auth';
+import { MAPBOX_TOKEN, MAPTILER_KEY } from '@/lib/map';
 import './globals.css';
 
 const font = IBM_Plex_Sans_Arabic({
   subsets: ['arabic', 'latin'],
-  weight: ['400', '500', '600', '700'],
+  weight: ['400', '600', '700'], // 500 نادر الاستعمال: حذفه يوفّر ملفات خط (يُستبدل بـ 400)
   display: 'swap',
   variable: '--font',
 });
@@ -42,7 +43,13 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ar" dir="rtl" className={font.variable} suppressHydrationWarning>
-      <head><style dangerouslySetInnerHTML={{ __html: BOOT_CSS }} /></head>
+      <head>
+        <style dangerouslySetInnerHTML={{ __html: BOOT_CSS }} />
+        {/* نفتح الاتصال بخادم صور الخريطة مبكراً (يوفّر وقت الاتصال الآمن عند فتح الخريطة) */}
+        {MAPTILER_KEY ? <link rel="preconnect" href="https://api.maptiler.com" crossOrigin="" />
+          : MAPBOX_TOKEN ? <link rel="preconnect" href="https://api.mapbox.com" crossOrigin="" />
+          : <link rel="preconnect" href="https://tile.openstreetmap.org" crossOrigin="" />}
+      </head>
       <body>
         <div id="boot" aria-hidden="true"><i />هاتلي</div>
         <PwaRegister />

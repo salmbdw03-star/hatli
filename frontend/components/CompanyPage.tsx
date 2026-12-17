@@ -1,10 +1,12 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { ReactNode, useEffect } from 'react';
 import { useApi } from '@/lib/hooks';
+import { warmMap } from '@/lib/warm';
 import { AppPage } from './AppPage';
 
 export function CompanyPage({ children, back, title, action }: { children: ReactNode; back?: string; title?: string; action?: ReactNode }) {
+  useEffect(() => { warmMap(); }, []);
   const unread = useApi<{ count: number }>('/me/messages/unread-count', 30000);
   return (
     <AppPage

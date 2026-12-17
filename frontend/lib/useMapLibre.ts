@@ -7,8 +7,9 @@ import { BaseKind, DEFAULT_CENTER, MAPBOX_TOKEN, MAPTILER_KEY, OSM_STYLE, styleF
 
 type ML = typeof import('maplibre-gl');
 
-/** الافتراضي القمر الصناعي (متى وُجد مفتاح خريطة)، وزر «خريطة» يبدّل للعادية. بدون مفتاح تبقى العادية لأنها الوحيدة المتاحة */
-const DEFAULT_KIND: BaseKind = (MAPBOX_TOKEN || MAPTILER_KEY) ? 'satellite' : 'streets';
+/** الافتراضي الخريطة العادية لأنها أخف بكثير وتظهر أسرع (القمر الصناعي صور ثقيلة). الزر في الخريطة يبدّل للقمر الصناعي.
+ *  لإرجاع القمر الصناعي كافتراضي: غيّر 'streets' إلى (MAPBOX_TOKEN || MAPTILER_KEY) ? 'satellite' : 'streets' */
+const DEFAULT_KIND: BaseKind = 'streets';
 
 /** ينشئ خريطة MapLibre داخل عنصر، مع أسماء عربية ودعم الاتجاه من اليمين لليسار وبديل عند رفض المفتاح */
 export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: { center?: [number, number]; zoom?: number; interactive?: boolean } = {}) {
@@ -18,10 +19,20 @@ export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: {
   const [notice, setNotice] = useState('');
   const [kind, setKindState] = useState<BaseKind>(DEFAULT_KIND);
   const optsRef = useRef(opts);
+  const failedKey = useRef(false);
 
   useEffect(() => {
     let disposed = false;
     let map: MLMap | undefined;
+    // نبدأ تحميل ملف الستايل بالتوازي مع تحميل مكتبة الخريطة (بدل الانتظار واحداً بعد الآخر)
+    const styleUrl = styleFor(DEFAULT_KIND);
+    if (typeof styleUrl === 'string') { try { void fetch(styleUrl); } catch { /* تجاهل */ } }
+    // لو الخريطة لم تجهز خلال 10 ثوان نعرض رسالة واضحة ونعيد المحاولة مرة واحدة
+    const slow = setTimeout(() => {
+      if (disposed || !map || map.loaded()) return;
+      setNotice('الخريطة بطيئة أو الإنترنت ضعيف. نعيد المحاولة...');
+      try { map.setStyle(styleFor(DEFAULT_KIND, !failedKey.current)); } catch { /* تجاهل */ }
+    }, 10000);
     (async () => {
       const mod = await import('maplibre-gl');
       const ml = ((mod as unknown as { default?: ML }).default ?? mod) as ML;
@@ -48,7 +59,7 @@ export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: {
       map.on('error', (ev) => {
         const st = (ev as unknown as { error?: { status?: number } }).error?.status;
         if ((st === 401 || st === 403) && (MAPBOX_TOKEN || MAPTILER_KEY) && !failed) {
-          failed = true;
+          failed = true; failedKey.current = true;
           setNotice(MAPTILER_KEY ? 'مفتاح MapTiler مرفوض. تظهر خريطة بديلة مؤقتة.' : 'مفتاح Mapbox مرفوض. تظهر خريطة بديلة مؤقتة.');
           map?.setStyle(MAPTILER_KEY ? styleFor(DEFAULT_KIND, false) : OSM_STYLE);
         }
@@ -60,12 +71,13 @@ export function useMapLibre(container: RefObject<HTMLDivElement | null>, opts: {
           }
         });
       });
-      map.on('load', () => { if (!disposed) setReady(true); });
+      map.on('load', () => { clearTimeout(slow); if (!disposed) { setReady(true); setNotice((n) => (n.startsWith('الخريطة بطيئة') ? '' : n)); } });
       mapRef.current = map;
     })();
 
     return () => {
       disposed = true;
+      clearTimeout(slow);
       mapRef.current = null;
       setReady(false);
       map?.remove();

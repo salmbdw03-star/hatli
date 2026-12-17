@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { AuthUser } from '../common/auth.types';
 import { CurrentUser, Roles } from '../common/decorators';
 import { JwtAuthGuard, RolesGuard } from '../common/guards';
@@ -16,6 +17,36 @@ export class CompanyController {
     private readonly audit: AuditService,
     private readonly push: PushService,
   ) {}
+
+  /**
+   * المندوبون المتاحون قريباً من نقطة (للعرض على الخريطة كسيارات تتحرك).
+   * خصوصية المندوب: بلا اسم ولا رقم ولا هوية ثابتة (معرّف عشوائي يتغير يومياً)، والموقع مقرَّب (~150م)،
+   * ولا يظهر إلا المتاحون الذين حدّثوا موقعهم حديثاً وضمن 8 كم من النقطة المطلوبة، وبحد أقصى 20.
+   */
+  @Get('nearby-drivers')
+  async nearbyDrivers(@Query('lat') latQ: string, @Query('lng') lngQ: string) {
+    const lat = Number(latQ), lng = Number(lngQ);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new BadRequestException('موقع غير صالح');
+    const fresh = new Date(Date.now() - 3 * 60_000);
+    const rows = await this.prisma.driverProfile.findMany({
+      where: { isAvailable: true, lat: { not: null }, lng: { not: null }, locationUpdatedAt: { gte: fresh }, user: { status: 'ACTIVE' } },
+      select: { userId: true, lat: true, lng: true },
+      take: 200,
+    });
+    const km = (aLat: number, aLng: number) => {
+      const r = Math.PI / 180, dLat = (aLat - lat) * r, dLng = (aLng - lng) * r;
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat * r) * Math.cos(aLat * r) * Math.sin(dLng / 2) ** 2;
+      return 12742 * Math.asin(Math.sqrt(h));
+    };
+    const salt = `${new Date().toISOString().slice(0, 10)}:${process.env.JWT_SECRET ?? ''}`;
+    const q = (v: number) => Math.round(v / 0.0015) * 0.0015;
+    const drivers = rows
+      .filter((d) => km(d.lat as number, d.lng as number) <= 8)
+      .sort((a, b) => km(a.lat as number, a.lng as number) - km(b.lat as number, b.lng as number))
+      .slice(0, 20)
+      .map((d) => ({ id: createHash('sha256').update(salt + d.userId).digest('hex').slice(0, 10), lat: q(d.lat as number), lng: q(d.lng as number) }));
+    return { count: drivers.length, drivers };
+  }
 
   /** الرئيسية: الرصيد، المشاوير الجارية، المشاوير المعتادة */
   @Get('home')

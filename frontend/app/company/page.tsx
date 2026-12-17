@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CompanyPage } from '@/components/CompanyPage';
+import { NearbyDrivers } from '@/components/NearbyDrivers';
 import { LocationGate } from '@/components/LocationGate';
 import { InstallCard } from '@/components/PwaCards';
 import { SearchCountdown } from '@/components/SearchCountdown';
@@ -44,6 +45,8 @@ function Content() {
         {data && Number(data.wallet.debt) > 0 && <div className="alert">عليك اشتراك شهري غير مسدد، يُخصم عند شحن الرصيد.</div>}
         <Link href="/company/new" className="btn primary big">+ طلب مشوار جديد</Link>
       </section>
+
+      <NearbyDrivers point={data?.locationPoint ?? null} />
 
       <section className="stack reveal" style={{ '--d': '80ms' } as React.CSSProperties}>
         <span className="section-title">مشاويرك الجارية</span>
