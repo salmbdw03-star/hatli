@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { CompanyPage } from '@/components/CompanyPage';
 import { MapPicker } from '@/components/map/lazy';
+import { OrderLive } from '@/components/OrderLive';
 import { api, ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { haversineKm } from '@/lib/route';
@@ -23,6 +24,7 @@ function Content() {
   const [quoteError, setQuoteError] = useState('');
   const [payer, setPayer] = useState<Payer | null>(null); // لا اختيار مسبق: لازم الزبون يقرر
   const submit = useAction();
+  const [placed, setPlaced] = useState<string | null>(null); // طلب مشوار واحد: نبقى على نفس الشاشة ونعرض التتبع فوراً
   const seeded = useRef(false);
   // أول دخول: تفتح الخريطة كاملة لاختيار الاستلام ثم التسليم
   // كل اختيار نقطة يفتح الخريطة بملء الشاشة. chain: بعد الاستلام ننتقل مباشرة للتسليم
@@ -74,11 +76,14 @@ function Content() {
 
   async function send() {
     const res = await submit.run(() => api<{ id: string }>('/company/orders', { method: 'POST', body: JSON.parse(body) }));
-    if (res) router.replace(`/company/orders/${res.id}`);
+    if (!res) return;
+    if (trips.length === 1) setPlaced(res.id);
+    else router.replace(`/company/orders/${res.id}`);
   }
 
   return (
     <>
+      {placed && <OrderLive id={placed} onClose={() => router.replace('/company')} />}
       {trips.map((t, i) => (
         <section key={i} className="card stack reveal">
           <div className="row between">

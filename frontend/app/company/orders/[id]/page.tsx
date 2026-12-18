@@ -1,6 +1,8 @@
 'use client';
 
 import { use, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { OrderLiveView } from '@/components/OrderLive';
 import { createPortal } from 'react-dom';
 import { CompanyPage } from '@/components/CompanyPage';
 import { SearchCountdown } from '@/components/SearchCountdown';
@@ -222,11 +224,15 @@ function TripBlock({ t, onChange, allowFull, shared = false, label }: { t: TripV
 function Content({ id }: { id: string }) {
   const { data, error, reload } = useApi<OrderDetail & { notFound?: boolean }>(`/company/orders/${id}`, 4000);
   const live = useLiveDrivers();
+  const router = useRouter();
   // موقع المندوب اللحظي (Socket.IO) يتقدم على آخر تحديث دوري
   const withLive = (t: TripView): TripView => {
     const p = live.byTrip[t.id];
     return p && t.driver ? { ...t, driver: { ...t.driver, lat: p.lat, lng: p.lng } } : t;
   };
+  if (data && !data.notFound && data.trips.length === 1) {
+    return <OrderLiveView trip={withLive(data.trips[0])} reload={reload} onClose={() => router.push('/company/orders')} />;
+  }
   return (
     <>
       {error && <div className="alert">{error}</div>}
