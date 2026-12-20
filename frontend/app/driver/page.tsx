@@ -72,7 +72,7 @@ function Offer({ o, group, onDone }: { o: DriverOfferTrip; group: DriverOfferTri
   );
 }
 
-function EnableLocation({ onGranted }: { onGranted: (p: { lat: number; lng: number }) => void }) {
+function EnableLocation({ onGranted, compact = false }: { onGranted: (p: { lat: number; lng: number }) => void; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const ask = async () => {
@@ -81,6 +81,14 @@ function EnableLocation({ onGranted }: { onGranted: (p: { lat: number; lng: numb
     catch (e) { setMsg((e as Error).message + '. لو GPS الجهاز مغلق، شغّله من شريط الإشعارات أعلى الشاشة.'); }
     finally { setBusy(false); }
   };
+  if (compact) {
+    return (
+      <>
+        <button type="button" className="btn ghost" style={{ flex: 1 }} disabled={busy} onClick={ask}>{busy ? 'جارٍ التحديد...' : '📍 شغّل الموقع'}</button>
+        {msg && <span className="small danger-text" style={{ flexBasis: '100%' }}>{msg}</span>}
+      </>
+    );
+  }
   return (
     <div className="alert stack">
       <span>لم يصلنا موقعك بعد، فلن يرى الزبون سيارتك. يظهر الآن خط المشوار بين الاستلام والتسليم.</span>
@@ -224,54 +232,42 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
     </Sheet>, document.body);
 
   if (full) {
-    // الزر ظاهر دائماً. الصورة تُطلب فقط لو كان المندوب خارج المسافة المسموحة (إعداد الأدمن)
-    const dist = distNow;
-    const km = stats ? stats.remainingKm : dist != null ? dist / 1000 : null;
-    const cur = toPickup ? 1 : 2;
-    const steps = ['قبول الطلب', 'استلام', 'توصيل', 'تسليم'];
+    // الخريطة أولاً: شريط علوي رفيع (من ← إلى) وكرت سفلي فيه التأكيد والاتصال فقط. الباقي داخل «المزيد»
     return (
       <div className="trip-full" ref={root}>
-        <TrackMap mode="driver" height="100%" inset={{ top: 110, bottom: more ? 360 : 190 }} driver={me} pickup={mapPickup} drop={mapDrop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
+        <TrackMap mode="driver" height="100%" inset={{ top: 80, bottom: more ? 340 : 190 }} driver={me} pickup={mapPickup} drop={mapDrop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
 
-        <div className="nav-top compact">
-          <div className="row between">
-            <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{stageText}</span>
-            <strong className="num trip-full-gain">{formatMoney(net)}</strong>
-            <button type="button" className="map-round wide" onClick={() => setFull(false)}>الرئيسية</button>
+        <div className="nav-top slim">
+          <button type="button" className="map-round slim-home" onClick={() => setFull(false)} aria-label="الرئيسية">⌂</button>
+          <div className="ft" aria-label="من وإلى">
+            <span className={toPickup ? 'now' : ''}>{a.pickup.text || 'الاستلام'}</span>
+            <i aria-hidden>←</i>
+            <span className={toPickup ? '' : 'now'}>{a.drop.text || 'التسليم'}</span>
           </div>
-          <div className="nav-line">
-            <i className={`pin ${toPickup ? 'a' : 'b'}`} />
-            <span className="nav-place">{target.text || (toPickup ? 'نقطة الاستلام' : 'نقطة التسليم')}</span>
-            <span className="nav-meta">
-              {km != null ? <><b className="num">{km < 1 ? Math.round(km * 1000) : km.toFixed(1)}</b> {km < 1 ? 'م' : 'كم'}</> : '—'}
-              {stats && <> · <b className="num">{stats.minutes}</b> د{!stats.real && ' (تقريبي)'}</>}
-            </span>
-          </div>
-          {notes.length > 0 && <div className="nav-note">📝 {notes.map((t) => t.notes).join(' · ')}</div>}
-          <LocStatus quiet shareOn={loc.shareOn} error={loc.error} sentAt={loc.sentAt} hasFix={!!me} />
+          <strong className="num slim-gain">{formatMoney(net)}</strong>
         </div>
 
         <div className={`trip-sheet compact stack${more ? ' open' : ''}`} ref={sheet}>
-          <button type="button" className="sheet-grab" onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}>
+          <button type="button" className="sheet-grab" onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? 'إخفاء المزيد' : 'عرض المزيد'}>
             <span aria-hidden />
           </button>
-          <ol className="stepper mini" aria-label="مراحل المشوار">
-            {steps.map((n, i) => (
-              <li key={n} className={i < cur ? 'done' : i === cur ? 'now' : ''}><i>{i < cur ? '✓' : i + 1}</i><span>{n}</span></li>
-            ))}
-          </ol>
-          {!me && <EnableLocation onGranted={onLocation} />}
+          {notes.length > 0 && <div className="nav-note">📝 {notes.map((t) => t.notes).join(' · ')}</div>}
           {act.error && <div className="alert">{act.error}</div>}
           {confirmBtn}
-          <button type="button" className="btn link more-btn" onClick={() => setMore(!more)}>{more ? 'إخفاء التفاصيل ▾' : 'تفاصيل الطلب والاتصال ▴'}</button>
+          <div className="row sheet-row">
+            {!me && <EnableLocation compact onGranted={onLocation} />}
+            <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
+            <button type="button" className="btn ghost more-icon" onClick={() => setMore(!more)} aria-label="المزيد">{more ? '▾' : '⋯'}</button>
+          </div>
           {more && (
             <div className="stack sheet-more">
+              <LocStatus quiet shareOn={loc.shareOn} error={loc.error} sentAt={loc.sentAt} hasFix={!!me} />
+              {stats && <div className="small muted">المتبقي: <b className="num">{stats.remainingKm < 1 ? Math.round(stats.remainingKm * 1000) : stats.remainingKm.toFixed(1)}</b> {stats.remainingKm < 1 ? 'م' : 'كم'} · <b className="num">{stats.minutes}</b> دقيقة{!stats.real && ' (تقريبي)'}</div>}
               <OList all={all} stop={stop} />
-              {notesView}
               {collectTrips.length > 0 && (
                 <div className="collect-box">
                   <strong>💵 اقبض من المستلم {formatMoney(collectTotal)} نقداً عند التسليم</strong>
-                  {collectTrips.some((t) => t.goods) && <span className="small">منها {formatMoney(collectTrips.reduce((a, t) => a + Number(t.goods ?? 0), 0))} قيمة بضاعة للمتجر، والباقي أجرة التوصيل.</span>}
+                  {collectTrips.some((t) => t.goods) && <span className="small">منها {formatMoney(collectTrips.reduce((x, t) => x + Number(t.goods ?? 0), 0))} قيمة بضاعة للمتجر، والباقي أجرة التوصيل.</span>}
                   {collectTrips.map((t) => t.recipientPhone && (
                     <a key={t.id} className="btn ghost" href={`tel:${t.recipientPhone}`}>
                       اتصال بالمستلم{t.recipientName ? ` (${t.recipientName})` : ''} · <span dir="ltr" className="num">{t.recipientPhone}</span>
@@ -279,10 +275,7 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
                   ))}
                 </div>
               )}
-              <div className="row">
-                <a className="btn ghost" style={{ flex: 1 }} href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
-                <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
-              </div>
+              <a className="btn ghost" href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
               <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
             </div>
           )}

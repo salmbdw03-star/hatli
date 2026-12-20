@@ -910,3 +910,18 @@ button.item:hover { border-color: var(--accent); background: var(--surface-2); }
 .trip-sheet.compact .btn.primary.big { min-height: 48px; font-size: 16px; }
 .more-btn { min-height: 32px !important; font-size: 13px; padding: 0; }
 .sheet-more { animation: ol-in 0.25s ease both; }
+
+/* الشريط العلوي الرفيع: من ← إلى، بالعرض فقط */
+.nav-top.slim { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 14px; }
+.slim-home { width: 36px; height: 36px; font-size: 18px; border-radius: 10px; }
+.slim .ft { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.slim .ft span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slim .ft span.now { color: var(--text); font-weight: 700; }
+.slim .ft i { flex: none; font-style: normal; color: var(--accent); }
+.slim-gain { flex: none; background: #fff; color: #1b1022; padding: 4px 10px; border-radius: 10px; font-size: 13px; }
+.trip-sheet.compact { max-height: 40vh; }
+.trip-sheet.compact.open { max-height: 70vh; }
+.trip-sheet.compact .confirm-ask { display: none; }
+.sheet-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.sheet-row .btn { min-height: 44px; font-size: 14px; }
+.more-icon { flex: none; width: 48px; padding: 0; font-size: 18px; }
