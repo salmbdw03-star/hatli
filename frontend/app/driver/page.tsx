@@ -90,7 +90,7 @@ function EnableLocation({ onGranted }: { onGranted: (p: { lat: number; lng: numb
   );
 }
 
-function LocStatus({ shareOn, error, sentAt, hasFix }: { shareOn: boolean; error: string; sentAt: number | null; hasFix: boolean }) {
+function LocStatus({ shareOn, error, sentAt, hasFix, quiet = false }: { shareOn: boolean; error: string; sentAt: number | null; hasFix: boolean; quiet?: boolean }) {
   const [, tick] = useState(0);
   useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 2000); return () => clearInterval(i); }, []);
   const age = sentAt ? Math.round((Date.now() - sentAt) / 1000) : null;
@@ -100,6 +100,7 @@ function LocStatus({ shareOn, error, sentAt, hasFix }: { shareOn: boolean; error
   else if (!hasFix) { text = '⚠ لم يصل موقع GPS بعد، تأكد من تشغيل الموقع'; bad = true; }
   else if (age == null) { text = '⏳ جارٍ إرسال أول موقع...'; }
   else if (age > 30) { text = `⚠ آخر إرسال قبل ${age} ثانية`; bad = true; }
+  if (quiet && !bad) return null; // الشاشة المضغوطة: لا نشغل مساحة إلا لو في مشكلة
   return <div className={`small ${bad ? 'danger-text' : 'muted'}`}>{text}</div>;
 }
 
@@ -128,6 +129,7 @@ function OList({ all, stop }: { all: DriverActiveTrip[]; stop: Stop }) {
 function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: Stop; all: DriverActiveTrip[]; onDone: () => void; loc: { shareOn: boolean; error: string; sentAt: number | null }; radius: number; me: { lat: number; lng: number; heading?: number | null } | null; onLocation: (p: { lat: number; lng: number }) => void }) {
   const act = useAction();
   const [full, setFull] = useState(true);
+  const [more, setMore] = useState(false); // تفاصيل الكرت السفلي (مخفية افتراضياً حتى لا تغطي الخريطة)
   const [stats, setStats] = useState<TrackStats | null>(null);
   const { root, sheet } = useSheetHeight(full);
   const a = stop.trips[0];
@@ -225,52 +227,65 @@ function ActiveTrip({ stop, all, onDone, me, onLocation, loc, radius }: { stop: 
     // الزر ظاهر دائماً. الصورة تُطلب فقط لو كان المندوب خارج المسافة المسموحة (إعداد الأدمن)
     const dist = distNow;
     const km = stats ? stats.remainingKm : dist != null ? dist / 1000 : null;
+    const cur = toPickup ? 1 : 2;
+    const steps = ['قبول الطلب', 'استلام', 'توصيل', 'تسليم'];
     return (
       <div className="trip-full" ref={root}>
-        <TrackMap mode="driver" height="100%" driver={me} pickup={mapPickup} drop={mapDrop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
+        <TrackMap mode="driver" height="100%" inset={{ top: 110, bottom: more ? 360 : 190 }} driver={me} pickup={mapPickup} drop={mapDrop} toward={toPickup ? 'pickup' : 'drop'} onStats={setStats} />
 
-        <div className="nav-top">
+        <div className="nav-top compact">
           <div className="row between">
             <span className={`pill ${toPickup ? 's-heading_to_pickup' : 's-picked_up'}`}>{stageText}</span>
             <strong className="num trip-full-gain">{formatMoney(net)}</strong>
             <button type="button" className="map-round wide" onClick={() => setFull(false)}>الرئيسية</button>
           </div>
-          <div className="route-one"><i className={`pin ${toPickup ? 'a' : 'b'}`} /><span>{target.text || (toPickup ? 'نقطة الاستلام' : 'نقطة التسليم')}</span></div>
-          <div className="nav-meta">
-            {km != null ? <><b className="num">{km < 1 ? Math.round(km * 1000) : km.toFixed(1)}</b> {km < 1 ? 'م' : 'كم'}</> : '—'}
-            {stats && <> · <b className="num">{stats.minutes}</b> دقيقة{!stats.real && ' (تقريبي)'}</>}
+          <div className="nav-line">
+            <i className={`pin ${toPickup ? 'a' : 'b'}`} />
+            <span className="nav-place">{target.text || (toPickup ? 'نقطة الاستلام' : 'نقطة التسليم')}</span>
+            <span className="nav-meta">
+              {km != null ? <><b className="num">{km < 1 ? Math.round(km * 1000) : km.toFixed(1)}</b> {km < 1 ? 'م' : 'كم'}</> : '—'}
+              {stats && <> · <b className="num">{stats.minutes}</b> د{!stats.real && ' (تقريبي)'}</>}
+            </span>
           </div>
-          <LocStatus shareOn={loc.shareOn} error={loc.error} sentAt={loc.sentAt} hasFix={!!me} />
-          {notesView}
+          {notes.length > 0 && <div className="nav-note">📝 {notes.map((t) => t.notes).join(' · ')}</div>}
+          <LocStatus quiet shareOn={loc.shareOn} error={loc.error} sentAt={loc.sentAt} hasFix={!!me} />
         </div>
 
-        <div className="trip-sheet stack" ref={sheet}>
-          <ol className="stepper" aria-label="مراحل المشوار">
-            {['قبول الطلب', 'استلام', 'توصيل', 'تسليم'].map((n, i) => {
-              const cur = toPickup ? 1 : 2;
-              return <li key={n} className={i < cur ? 'done' : i === cur ? 'now' : ''}><i>{i < cur ? '✓' : i + 1}</i><span>{n}</span></li>;
-            })}
+        <div className={`trip-sheet compact stack${more ? ' open' : ''}`} ref={sheet}>
+          <button type="button" className="sheet-grab" onClick={() => setMore(!more)} aria-expanded={more} aria-label={more ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}>
+            <span aria-hidden />
+          </button>
+          <ol className="stepper mini" aria-label="مراحل المشوار">
+            {steps.map((n, i) => (
+              <li key={n} className={i < cur ? 'done' : i === cur ? 'now' : ''}><i>{i < cur ? '✓' : i + 1}</i><span>{n}</span></li>
+            ))}
           </ol>
           {!me && <EnableLocation onGranted={onLocation} />}
-          <OList all={all} stop={stop} />
-          {collectTrips.length > 0 && (
-            <div className="collect-box">
-              <strong>💵 اقبض من المستلم {formatMoney(collectTotal)} نقداً عند التسليم</strong>
-              {collectTrips.some((t) => t.goods) && <span className="small">منها {formatMoney(collectTrips.reduce((a, t) => a + Number(t.goods ?? 0), 0))} قيمة بضاعة للمتجر، والباقي أجرة التوصيل.</span>}
-              {collectTrips.map((t) => t.recipientPhone && (
-                <a key={t.id} className="btn ghost" href={`tel:${t.recipientPhone}`}>
-                  اتصال بالمستلم{t.recipientName ? ` (${t.recipientName})` : ''} · <span dir="ltr" className="num">{t.recipientPhone}</span>
-                </a>
-              ))}
+          {act.error && <div className="alert">{act.error}</div>}
+          {confirmBtn}
+          <button type="button" className="btn link more-btn" onClick={() => setMore(!more)}>{more ? 'إخفاء التفاصيل ▾' : 'تفاصيل الطلب والاتصال ▴'}</button>
+          {more && (
+            <div className="stack sheet-more">
+              <OList all={all} stop={stop} />
+              {notesView}
+              {collectTrips.length > 0 && (
+                <div className="collect-box">
+                  <strong>💵 اقبض من المستلم {formatMoney(collectTotal)} نقداً عند التسليم</strong>
+                  {collectTrips.some((t) => t.goods) && <span className="small">منها {formatMoney(collectTrips.reduce((a, t) => a + Number(t.goods ?? 0), 0))} قيمة بضاعة للمتجر، والباقي أجرة التوصيل.</span>}
+                  {collectTrips.map((t) => t.recipientPhone && (
+                    <a key={t.id} className="btn ghost" href={`tel:${t.recipientPhone}`}>
+                      اتصال بالمستلم{t.recipientName ? ` (${t.recipientName})` : ''} · <span dir="ltr" className="num">{t.recipientPhone}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+              <div className="row">
+                <a className="btn ghost" style={{ flex: 1 }} href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
+                <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
+              </div>
+              <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
             </div>
           )}
-          <div className="row">
-            <a className="btn ghost" style={{ flex: 1 }} href={navigateUrl(target)} target="_blank" rel="noopener noreferrer">افتح في Google Maps</a>
-            <a className="btn ghost" style={{ flex: 1 }} href={`tel:${a.company.phone}`}>اتصال بـ {a.company.name}</a>
-          </div>
-          {act.error && <div className="alert">{act.error}</div>}
-          <div className="sticky-act">{confirmBtn}</div>
-          <ContactSupport kind="driver" tripId={a.id} tripInfo={`${a.pickup.text ?? 'الاستلام'} ← ${a.drop.text ?? 'التسليم'}`} label="🆘 مشكلة أو ظرف طارئ؟ تواصل مع الدعم" className="btn outline-danger" />
         </div>
         {proofSheet}
       </div>

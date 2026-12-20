@@ -885,3 +885,28 @@ button.item:hover { border-color: var(--accent); background: var(--surface-2); }
 /* MapLibre يضيف للحاوية الصنف maplibregl-map بـ position:relative، فيصغّرها لصفر لو تحمّل تنسيقه بعد تنسيقنا. رفعنا الأولوية ليثبت الحجم دائماً */
 .map-canvas.maplibregl-map { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-canvas.full.maplibregl-map { position: fixed; inset: 0; }
+
+/* ===== شاشة المندوب المضغوطة: الخريطة أولاً، وكل شيء ثانوي مطوي ===== */
+.nav-top.compact { padding: 8px 10px; gap: 6px; border-radius: 14px; }
+.nav-top.compact .pill { font-size: 12px; padding: 4px 10px; }
+.nav-top.compact .trip-full-gain { padding: 4px 10px; font-size: 13px; }
+.nav-top.compact .map-round.wide { height: 34px; padding: 0 10px; font-size: 12px; }
+.nav-line { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.nav-line .pin { flex: none; }
+.nav-place { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.nav-line .nav-meta { flex: none; font-size: 13px; color: var(--muted); }
+.nav-line .nav-meta b { font-size: 15px; }
+.nav-note { font-size: 13px; padding: 4px 8px; border-radius: 8px; background: var(--accent-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-sheet.compact { gap: 8px; padding: 6px 14px calc(10px + env(safe-area-inset-bottom)); max-height: 46vh; border-radius: 18px 18px 0 0; }
+.trip-sheet.compact.open { max-height: 70vh; }
+.sheet-grab { all: unset; align-self: center; width: 100%; display: grid; place-items: center; height: 14px; cursor: pointer; }
+.sheet-grab span { width: 36px; height: 4px; border-radius: 4px; background: var(--line); }
+.stepper.mini { gap: 2px; }
+.stepper.mini li { grid-template-columns: auto; justify-items: center; gap: 2px; font-size: 11px; }
+.stepper.mini li i { width: 20px; height: 20px; font-size: 11px; border-width: 1.5px; }
+.trip-sheet.compact .confirm-block { gap: 6px; }
+.trip-sheet.compact .confirm-ask { font-size: 13px; font-weight: 500; color: var(--muted); }
+.trip-sheet.compact .confirm-far { padding: 6px 10px; font-size: 12.5px; line-height: 1.5; }
+.trip-sheet.compact .btn.primary.big { min-height: 48px; font-size: 16px; }
+.more-btn { min-height: 32px !important; font-size: 13px; padding: 0; }
+.sheet-more { animation: ol-in 0.25s ease both; }
